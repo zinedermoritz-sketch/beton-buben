@@ -12,6 +12,7 @@ let state = {
   blockFocusNr: null,     // Welcher Block-Layer beim Öffnen des Blöcke-Tabs fokussiert werden soll
   zeitstrahlDatum: null,  // Aktuell gewähltes Datum im Zeitstrahl-Tab (YYYY-MM-DD)
   zeitstrahlHandle: null, // Live-Update-Intervall, damit überzogene/laufende Termine im Zeitstrahl live weiterwachsen
+  model3d: null,          // Persistenter State des 3D-Stadion-Viewers (siehe ganz unten), überlebt Dashboard-Refreshs
 };
 
 const $app = document.getElementById("app");
@@ -169,7 +170,18 @@ function ensureAssignmentStyles() {
     .zeitstrahl-legende i{display:inline-block;width:12px;height:12px;border-radius:3px}
     .schematic-panel .task-form{align-items:flex-end}
     .schematic-panel .num-input{width:130px;height:40px}
-    @media(max-width:650px){.stadium-progress-wrap{grid-template-columns:1fr}.stadium-progress-percent{text-align:left}.assignment-picker{max-width:none}.zeitstrahl-hours,.zeitstrahl-track{min-width:720px}}
+    .modell3d-panel{position:relative}
+    .modell3d-canvas-wrap{position:relative;width:100%;height:460px;border-radius:12px;overflow:hidden;background:radial-gradient(ellipse at 50% 30%,#2a3140 0%,#14161a 75%);border:1px solid #2c2f36;touch-action:none}
+    .modell3d-canvas-wrap canvas{display:block;width:100%;height:100%}
+    .modell3d-hint{position:absolute;left:12px;bottom:10px;font-size:.78em;color:rgba(255,255,255,.65);background:rgba(0,0,0,.35);padding:4px 9px;border-radius:8px;pointer-events:none}
+    .modell3d-toolbar{position:absolute;right:10px;top:10px;display:flex;gap:6px;z-index:2}
+    .modell3d-toolbar button{border:1px solid rgba(255,255,255,.25);background:rgba(20,22,26,.65);color:#fff;border-radius:8px;padding:6px 10px;font-size:.85em;cursor:pointer;backdrop-filter:blur(4px)}
+    .modell3d-toolbar button.active{border-color:var(--yellow,#f2c744);color:var(--yellow,#f2c744)}
+    .modell3d-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;color:var(--text-dim,#aaa);font-size:.9em}
+    .modell3d-progress{width:200px;height:6px;border-radius:4px;background:#2c2f36;overflow:hidden}
+    .modell3d-progress-fill{height:100%;width:0%;background:var(--yellow,#f2c744);transition:width .2s ease}
+    .modell3d-error{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ff8a8a;font-size:.9em;text-align:center;padding:20px}
+    @media(max-width:650px){.stadium-progress-wrap{grid-template-columns:1fr}.stadium-progress-percent{text-align:left}.assignment-picker{max-width:none}.zeitstrahl-hours,.zeitstrahl-track{min-width:720px}.modell3d-canvas-wrap{height:320px}}
   `;
   document.head.appendChild(s);
 }
@@ -643,6 +655,7 @@ function renderAuth(mode) {
   if (state.workTimerHandle) clearInterval(state.workTimerHandle);
   if (state.notifHandle) clearInterval(state.notifHandle);
   if (state.zeitstrahlHandle) clearInterval(state.zeitstrahlHandle);
+  stop3DModelLoop();
 
   if (mode === "login") {
     $app.innerHTML = `
@@ -741,6 +754,7 @@ function render() {
   if (state.tickHandle) clearInterval(state.tickHandle);
   if (state.workTimerHandle) clearInterval(state.workTimerHandle);
   if (state.zeitstrahlHandle) clearInterval(state.zeitstrahlHandle);
+  if (state.view !== "dashboard") stop3DModelLoop();
 
   const views = {
     dashboard: renderDashboard,
@@ -803,6 +817,259 @@ function miniStatsRowHtml(me) {
     </div>`;
 }
 
+// ---------- 3D-Modell des Stadions (Litematica-Bauplan als echtes, drehbares 3D) ----------
+// Das komplette Litematica-Schematic wurde einmalig serverseitig in ein sehr
+// kompaktes Binärformat vorgerechnet (Oberflächen-Meshing statt einer Cloud aus
+// Einzel-Blöcken — sonst wären das >800.000 Würfel). Diese Datei liegt unter
+// /plaene/stadion-modell.bin (genau wie die .litematic daneben). Hier im Browser
+// wird sie per Three.js als echtes, mit der Maus/den Fingern drehbares 3D-Modell
+// dargestellt — persistiert über state.model3d, damit der Viewer beim
+// automatischen Dashboard-Refresh nicht jedes Mal neu aufgebaut werden muss.
+
+const MODEL3D_BIN_URL = "/plaene/stadion-modell.bin";
+const THREE_CDN_BASE = "https://cdn.jsdelivr.net/npm/three@0.128.0";
+
+function modell3dPanelHtml() {
+  return `
+    <div class="panel modell3d-panel">
+      <div class="toolbar" style="margin-bottom:2px;">
+        <h2 style="margin:0;">🧊 3D-Modell des Stadions</h2>
+      </div>
+      <div class="subtitle" style="margin:6px 0 10px;">Direkt aus dem Litematica-Bauplan berechnet — zum Drehen einfach mit der Maus (oder dem Finger) ziehen, mit dem Mausrad zoomen.</div>
+      <div class="modell3d-canvas-wrap" id="modell3dWrap">
+        <div class="modell3d-toolbar">
+          <button type="button" id="modell3dAutorotate" title="Automatisch drehen">🔄 Auto-Drehung</button>
+          <button type="button" id="modell3dReset" title="Ansicht zurücksetzen">🎯 Zentrieren</button>
+        </div>
+        <div class="modell3d-hint">🖱️ Ziehen = drehen · Rad = zoomen</div>
+      </div>
+    </div>`;
+}
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      if (existing.dataset.loaded === "1") return resolve();
+      existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("Skript konnte nicht geladen werden: " + src)));
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = () => { s.dataset.loaded = "1"; resolve(); };
+    s.onerror = () => reject(new Error("Skript konnte nicht geladen werden: " + src));
+    document.head.appendChild(s);
+  });
+}
+
+async function ensureThreeLoaded() {
+  if (!window.THREE) {
+    await loadScriptOnce(`${THREE_CDN_BASE}/build/three.min.js`);
+  }
+  if (window.THREE && !window.THREE.OrbitControls) {
+    await loadScriptOnce(`${THREE_CDN_BASE}/examples/js/controls/OrbitControls.js`);
+  }
+}
+
+// Lädt und parst das kompakte Binärformat (siehe Server-seitiges Export-Skript):
+// Header "STM1" + version + vertexCount + indexCount + Bounding-Box (int16 x6),
+// gefolgt von Positionen (int16 x3/Vertex), Normalen (int8 x3/Vertex),
+// Farben (uint8 x3/Vertex) und dem Index-Puffer (uint32).
+async function fetchStadionModelData(onProgress) {
+  const res = await fetch(MODEL3D_BIN_URL);
+  if (!res.ok) throw new Error("3D-Modelldaten nicht gefunden (" + res.status + ")");
+  const total = Number(res.headers.get("content-length")) || 0;
+  let received = 0;
+  const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+  let buf;
+  if (reader) {
+    const chunks = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      received += value.length;
+      if (onProgress && total) onProgress(Math.min(0.98, received / total));
+    }
+    const all = new Uint8Array(received);
+    let off = 0;
+    for (const c of chunks) { all.set(c, off); off += c.length; }
+    buf = all.buffer;
+  } else {
+    buf = await res.arrayBuffer();
+  }
+
+  const dv = new DataView(buf);
+  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+  if (magic !== "STM1") throw new Error("Unbekanntes Modellformat.");
+  let off = 4;
+  const version = dv.getUint32(off, true); off += 4;
+  const vcount = dv.getUint32(off, true); off += 4;
+  const icount = dv.getUint32(off, true); off += 4;
+  const minx = dv.getInt16(off, true); off += 2;
+  const miny = dv.getInt16(off, true); off += 2;
+  const minz = dv.getInt16(off, true); off += 2;
+  const maxx = dv.getInt16(off, true); off += 2;
+  const maxy = dv.getInt16(off, true); off += 2;
+  const maxz = dv.getInt16(off, true); off += 2;
+
+  const positions = new Int16Array(buf, off, vcount * 3); off += vcount * 3 * 2;
+  const normals = new Int8Array(buf, off, vcount * 3); off += vcount * 3 * 1;
+  const colorsU8 = new Uint8Array(buf, off, vcount * 3); off += vcount * 3 * 1;
+  const indices = new Uint32Array(buf, off, icount);
+
+  if (onProgress) onProgress(1);
+  return { positions, normals, colorsU8, indices, vcount, icount, bounds: { minx, miny, minz, maxx, maxy, maxz } };
+}
+
+function stop3DModelLoop() {
+  const m = state.model3d;
+  if (m && m.rafHandle) {
+    cancelAnimationFrame(m.rafHandle);
+    m.rafHandle = null;
+  }
+  if (m && m.resizeObserver) {
+    try { m.resizeObserver.disconnect(); } catch {}
+  }
+}
+
+// Baut den Viewer einmalig auf (Fetch + Parse + Three.js-Szene) und hält ihn
+// dauerhaft in state.model3d. Wird der Dashboard-Container neu gezeichnet
+// (z. B. beim 20-Sekunden-Live-Refresh), wird nur das existierende <canvas>
+// in den neuen Wrapper umgehängt statt alles neu zu berechnen.
+async function initOrAttach3DModel() {
+  const wrap = document.getElementById("modell3dWrap");
+  if (!wrap) return;
+
+  if (state.model3d && state.model3d.renderer) {
+    // Bereits gebaut -> Canvas nur wieder einhängen und Größe neu anpassen.
+    wrap.appendChild(state.model3d.renderer.domElement);
+    onModel3DResize();
+    restart3DModelLoop();
+    return;
+  }
+
+  // Lade-Anzeige, während Three.js + Modelldaten geladen werden.
+  const loadingEl = document.createElement("div");
+  loadingEl.className = "modell3d-loading";
+  loadingEl.innerHTML = `<div>🏗️ Baue 3D-Modell auf …</div><div class="modell3d-progress"><div class="modell3d-progress-fill" id="modell3dProgressFill"></div></div>`;
+  wrap.appendChild(loadingEl);
+  const fill = () => document.getElementById("modell3dProgressFill");
+
+  try {
+    await ensureThreeLoaded();
+    const data = await fetchStadionModelData((p) => { const f = fill(); if (f) f.style.width = Math.round(p * 100) + "%"; });
+
+    const THREE = window.THREE;
+    const { positions, normals, colorsU8, indices, bounds } = data;
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    geometry.setAttribute("color", new THREE.BufferAttribute(colorsU8, 3, true));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.computeBoundingSphere();
+
+    const material = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const mesh = new THREE.Mesh(geometry, material);
+
+    const cx = (bounds.minx + bounds.maxx) / 2;
+    const cy = (bounds.miny + bounds.maxy) / 2;
+    const cz = (bounds.minz + bounds.maxz) / 2;
+    mesh.position.set(-cx, -cy, -cz);
+
+    const dimX = bounds.maxx - bounds.minx;
+    const dimY = bounds.maxy - bounds.miny;
+    const dimZ = bounds.maxz - bounds.minz;
+    const radius = Math.max(dimX, dimY, dimZ) * 0.72 + 10;
+
+    const scene = new THREE.Scene();
+    scene.background = null;
+    scene.add(mesh);
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+    sun.position.set(radius * 0.6, radius * 0.9, radius * 0.4);
+    scene.add(sun);
+    const fillLight = new THREE.DirectionalLight(0x88aaff, 0.35);
+    fillLight.position.set(-radius * 0.5, radius * 0.3, -radius * 0.6);
+    scene.add(fillLight);
+
+    const camera = new THREE.PerspectiveCamera(45, 1, 0.1, radius * 20);
+    const defaultCamPos = new THREE.Vector3(radius * 0.85, radius * 0.65, radius * 0.85);
+    camera.position.copy(defaultCamPos);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    wrap.innerHTML = "";
+    wrap.appendChild(renderer.domElement);
+    // Toolbar + Hinweis-Overlay neu einfügen (wurden durch wrap.innerHTML="" entfernt)
+    const toolbarHtml = `<div class="modell3d-toolbar">
+        <button type="button" id="modell3dAutorotate" title="Automatisch drehen">🔄 Auto-Drehung</button>
+        <button type="button" id="modell3dReset" title="Ansicht zurücksetzen">🎯 Zentrieren</button>
+      </div>
+      <div class="modell3d-hint">🖱️ Ziehen = drehen · Rad = zoomen</div>`;
+    wrap.insertAdjacentHTML("beforeend", toolbarHtml);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.minDistance = radius * 0.15;
+    controls.maxDistance = radius * 4;
+    controls.autoRotate = false;
+    controls.autoRotateSpeed = 1.4;
+    controls.target.set(0, 0, 0);
+
+    state.model3d = {
+      renderer, scene, camera, controls, mesh, radius, defaultCamPos: defaultCamPos.clone(),
+      rafHandle: null, resizeObserver: null,
+    };
+
+    const resizeObs = new ResizeObserver(() => onModel3DResize());
+    resizeObs.observe(wrap);
+    state.model3d.resizeObserver = resizeObs;
+    onModel3DResize();
+
+    document.getElementById("modell3dAutorotate").onclick = (e) => {
+      controls.autoRotate = !controls.autoRotate;
+      e.currentTarget.classList.toggle("active", controls.autoRotate);
+    };
+    document.getElementById("modell3dReset").onclick = () => {
+      camera.position.copy(state.model3d.defaultCamPos);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    };
+
+    restart3DModelLoop();
+  } catch (err) {
+    wrap.innerHTML = `<div class="modell3d-error">🚧 3D-Modell konnte nicht geladen werden: ${escapeHtml(err.message)}<br><span style="font-size:.85em;opacity:.8;">Liegt stadion-modell.bin unter /plaene/ ?</span></div>`;
+  }
+}
+
+function onModel3DResize() {
+  const m = state.model3d;
+  const wrap = document.getElementById("modell3dWrap");
+  if (!m || !wrap) return;
+  const w = wrap.clientWidth || 800;
+  const h = wrap.clientHeight || 460;
+  m.renderer.setSize(w, h, false);
+  m.camera.aspect = w / h;
+  m.camera.updateProjectionMatrix();
+}
+
+function restart3DModelLoop() {
+  const m = state.model3d;
+  if (!m) return;
+  if (m.rafHandle) cancelAnimationFrame(m.rafHandle);
+  const loop = () => {
+    m.rafHandle = requestAnimationFrame(loop);
+    m.controls.update();
+    m.renderer.render(m.scene, m.camera);
+  };
+  loop();
+}
+
 // ---------- Dashboard ----------
 
 // silent=true wird für den automatischen 20-Sekunden-Refresh genutzt (wenn im
@@ -815,6 +1082,8 @@ function miniStatsRowHtml(me) {
 // offene Aufgaben/Layer + On/Off-Schalter, sowie Zeitstrahl + Baufortschritt.
 // "Meine Layer in Arbeit" ist jetzt Teil derselben Karte wie "Aufgaben in
 // Arbeit" — sobald dir eine Layer zugewiesen wird, erscheint sie dort mit.
+// Direkt unter "Baufortschritt" folgt jetzt das drehbare 3D-Modell des
+// Stadions (siehe modell3dPanelHtml()/initOrAttach3DModel() weiter oben).
 async function renderDashboard(opts = {}) {
   const silent = opts.silent === true;
 
@@ -824,6 +1093,7 @@ async function renderDashboard(opts = {}) {
   // mehrere Intervalle gleichzeitig ließen die Anzeige durcheinanderspringen.
   if (state.tickHandle) clearInterval(state.tickHandle);
   if (state.workTimerHandle) clearInterval(state.workTimerHandle);
+  stop3DModelLoop();
 
   if (!silent) $app.innerHTML = `<div class="empty">Lade Baustelle …</div>`;
   const me = await api("/me");
@@ -885,6 +1155,8 @@ async function renderDashboard(opts = {}) {
         <div class="stadium-progress-percent">${layerProzent}%</div>
       </div>
     </div>
+
+    ${modell3dPanelHtml()}
 
     ${schematicPanelHtml(schematic, me.is_admin)}
 
@@ -1010,6 +1282,9 @@ async function renderDashboard(opts = {}) {
 
   // Live-Timer neben laufenden Aufgaben/Layern (⏱ läuft seit Start)
   startWorkTimerTicker();
+
+  // 3D-Modell aufbauen bzw. (wenn schon vorhanden) nur wieder einhängen.
+  initOrAttach3DModel();
 
   // Läuft gerade ein Termin im heutigen Zeitstrahl-Mini-Panel, wird das
   // Dashboard alle 20 Sekunden neu geladen, damit überzogene Balken live
