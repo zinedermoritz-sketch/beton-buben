@@ -47,6 +47,12 @@
 //   (/gruppen*, /vorschlaege*). Die D1-Tabellen bau_gruppen /
 //   bau_gruppen_mitglieder bleiben unangetastet in der Datenbank bestehen
 //   (keine Migration nötig), werden aber von der App nicht mehr angesprochen.
+//
+// HINWEIS: Diese Datei wurde für die neuen Frontend-Features
+// ("Zeitstrahl-Klick springt direkt zur Karte", "Neue Layer erscheint oben
+// im Stadion-Tab") NICHT verändert — beide Features sind reine
+// Frontend-Logik (app.js) und benötigen keine neuen/geänderten
+// Backend-Routen oder Datenbankfelder.
 
 import { BLOCK_LAYERS } from "./block-layers-data.js";
 
