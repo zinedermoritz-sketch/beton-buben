@@ -1272,6 +1272,10 @@ async function renderDashboard(opts = {}) {
   // "🧱 Blöcke"-Buttons auf dem Dashboard verlinken in den Blöcke-Tab
   wireBlocksControls();
 
+  // Zeitstrahl-Balken im "Heutiger Zeitstrahl"-Mini-Panel verlinken ebenfalls
+  // in den passenden Tab (Aufgabe/Layer/Kalender/Event).
+  wireZeitstrahlBlockLinks();
+
   if (me.online) {
     const since = new Date(me.online_seit).getTime();
     state.tickHandle = setInterval(() => {
@@ -1566,16 +1570,6 @@ async function renderStadion() {
     <h1>🏟️ Stadion-Bau</h1>
     <div class="subtitle">Das Stadion entsteht Layer für Layer — jede fertige Blocklage färbt sich ein.</div>
 
-    <div class="panel">
-      <h2>Baufortschritt</h2>
-      <div class="stadium-progress-wrap">
-        <div class="stadium-progress-count">${fertig} von ${layers.length} Layern fertig</div>
-        <div class="stadium-progress"><div class="stadium-progress-fill" style="width:${layerProzent}%"></div></div>
-        <div class="stadium-progress-percent">${layerProzent}%</div>
-      </div>
-      ${stadiumVisualHtml(layers)}
-    </div>
-
     ${canAssign ? `
     <div class="panel">
       <h2>Neue Layer anlegen</h2>
@@ -1604,6 +1598,16 @@ async function renderStadion() {
         <button class="btn small" type="submit">Layer anlegen</button>
       </form>
     </div>` : ""}
+
+    <div class="panel">
+      <h2>Baufortschritt</h2>
+      <div class="stadium-progress-wrap">
+        <div class="stadium-progress-count">${fertig} von ${layers.length} Layern fertig</div>
+        <div class="stadium-progress"><div class="stadium-progress-fill" style="width:${layerProzent}%"></div></div>
+        <div class="stadium-progress-percent">${layerProzent}%</div>
+      </div>
+      ${stadiumVisualHtml(layers)}
+    </div>
 
     <div class="panel">
       <h2>Alle Layer im Detail</h2>
@@ -1750,6 +1754,19 @@ function blockLayerCardHtml(l, isFocus) {
 // haben keinen Lauf-Status und werden daher einfach mit ihrer festen Dauer
 // angezeigt — in einer eigenen Farbe, damit sie sich von Aufgaben/Layern
 // abheben.
+//
+// Jeder Balken ist anklickbar und springt direkt in den zugehörigen Tab
+// (Aufgabe → Aufgaben-Tab, Stadion-Layer → Stadion-Tab, Kalender-Eintrag/
+// Event → Kalender-Tab) — siehe wireZeitstrahlBlockLinks() weiter unten.
+
+// Springt beim Klick auf einen Zeitstrahl-Balken direkt in den passenden Tab.
+const ZEITSTRAHL_GOTO_VIEW = { task: "aufgaben", layer: "stadion", kalender: "kalender", event: "kalender" };
+function wireZeitstrahlBlockLinks() {
+  document.querySelectorAll("[data-zsgoto]").forEach((el) => el.onclick = () => {
+    state.view = ZEITSTRAHL_GOTO_VIEW[el.dataset.zsgoto] || "dashboard";
+    render();
+  });
+}
 
 // Baut aus Aufgaben, Stadion-Layern und Kalender-Einträgen die Liste der
 // Zeitstrahl-Einträge für ein bestimmtes Datum. Wird sowohl vom vollen
@@ -1760,7 +1777,7 @@ function buildZeitstrahlItems(tasks, layers, eintraege, datum) {
   tasks.forEach((t) => {
     if (t.geplant_datum === datum && t.geplant_zeit) {
       items.push({
-        kind: "task", titel: t.titel, zeit: t.geplant_zeit, status: t.status,
+        kind: "task", id: t.id, titel: t.titel, zeit: t.geplant_zeit, status: t.status,
         erwartetSek: t.erwartete_sekunden || 0,
         verbrauchtSek: t.verbrauchte_sekunden || 0,
         startZeitIso: t.start_zeit || null,
@@ -1770,7 +1787,7 @@ function buildZeitstrahlItems(tasks, layers, eintraege, datum) {
   layers.forEach((l) => {
     if (l.geplant_datum === datum && l.geplant_zeit) {
       items.push({
-        kind: "layer", titel: `L${l.layer_nr} · ${l.name}`, zeit: l.geplant_zeit, status: l.status,
+        kind: "layer", id: l.id, titel: `L${l.layer_nr} · ${l.name}`, zeit: l.geplant_zeit, status: l.status,
         erwartetSek: l.erwartete_sekunden || 0,
         verbrauchtSek: l.verbrauchte_sekunden || 0,
         startZeitIso: l.start_zeit || null,
@@ -1781,6 +1798,7 @@ function buildZeitstrahlItems(tasks, layers, eintraege, datum) {
     if (e.datum === datum && e.zeit) {
       items.push({
         kind: e.typ === "EVENT" ? "event" : "kalender",
+        id: e.id,
         titel: (e.typ === "EVENT" ? "🎉 " : "") + e.titel,
         zeit: e.zeit,
         status: "",
@@ -1810,7 +1828,7 @@ async function renderZeitstrahl(opts = {}) {
 
   $app.innerHTML = `
     <h1>🕒 Zeitstrahl</h1>
-    <div class="subtitle">Geplante Aufgaben, Layer & Kalender-Einträge/Events im 24-Stunden-Überblick. Termin & Dauer werden beim Anlegen festgelegt (oder direkt dort nachträglich geändert). Läuft etwas über die geplante Zeit hinaus, wächst der Balken rot weiter.</div>
+    <div class="subtitle">Geplante Aufgaben, Layer & Kalender-Einträge/Events im 24-Stunden-Überblick. Termin & Dauer werden beim Anlegen festgelegt (oder direkt dort nachträglich geändert). Läuft etwas über die geplante Zeit hinaus, wächst der Balken rot weiter. Klick auf einen Balken springt direkt zur passenden Stelle.</div>
 
     <div class="panel">
       <div class="zeitstrahl-nav">
@@ -1837,6 +1855,9 @@ async function renderZeitstrahl(opts = {}) {
   document.getElementById("zsToday").onclick = () => { state.zeitstrahlDatum = todayStrLocal(); renderZeitstrahl(); };
   document.getElementById("zsPrev").onclick = () => { state.zeitstrahlDatum = shiftDatum(state.zeitstrahlDatum, -1); renderZeitstrahl(); };
   document.getElementById("zsNext").onclick = () => { state.zeitstrahlDatum = shiftDatum(state.zeitstrahlDatum, 1); renderZeitstrahl(); };
+
+  // Zeitstrahl-Balken anklickbar machen — springt direkt in den passenden Tab.
+  wireZeitstrahlBlockLinks();
 
   // Laufen gerade Termine, wird die Seite alle 20 Sekunden neu geladen, damit
   // überzogene Balken live weiterwachsen — jetzt im "silent"-Modus (siehe oben).
@@ -1875,7 +1896,9 @@ function berechneAktuelleSekunden(it, jetztMs) {
 // Baut die eigentliche 24-Stunden-Balkenansicht. Überlappende Termine bekommen
 // automatisch eigene Spuren (Zeilen) zugewiesen, wie bei einem kleinen Gantt-Diagramm.
 // Balken, die ihre geplante Dauer überschreiten, werden rot und so lang wie die
-// tatsächlich verbrauchte Zeit (statt der ursprünglich geplanten).
+// tatsächlich verbrauchte Zeit (statt der ursprünglich geplanten). Jeder Balken
+// trägt data-zsgoto (+ data-zsid), damit ein Klick per wireZeitstrahlBlockLinks()
+// direkt in den passenden Tab springt.
 function zeitstrahlTimelineHtml(items, istHeute) {
   if (!items.length) return `<div class="empty" style="margin-top:14px;">Für diesen Tag sind noch keine Termine geplant.</div>`;
 
@@ -1923,7 +1946,7 @@ function zeitstrahlTimelineHtml(items, istHeute) {
             it.status === "LAEUFT" ? "laeuft" : "",
             it._overtime ? "overtime" : "",
           ].filter(Boolean).join(" ");
-          return `<div class="zeitstrahl-block ${it.kind} ${cls}" style="left:${left}%;width:${width}%;top:${top}px;height:${laneHoehe - 12}px" title="${escapeHtml(it.titel)} · ${it.zeit} Uhr${it._overtime ? " · über der geplanten Zeit" : ""}">
+          return `<div class="zeitstrahl-block ${it.kind} ${cls}" data-zsgoto="${it.kind}" data-zsid="${it.id || ""}" style="left:${left}%;width:${width}%;top:${top}px;height:${laneHoehe - 12}px" title="${escapeHtml(it.titel)} · ${it.zeit} Uhr${it._overtime ? " · über der geplanten Zeit" : ""} · Klicken zum Öffnen">
             <span class="zeitstrahl-block-zeit">${it.zeit}</span>
             <span class="zeitstrahl-block-titel">${escapeHtml(it.titel)}</span>
           </div>`;
