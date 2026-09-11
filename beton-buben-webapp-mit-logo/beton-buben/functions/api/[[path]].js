@@ -1,58 +1,56 @@
-// BETON-BUBEN · STADIONBAU — Backend-API
+// SANKT COBBLE · DORFBAU — Backend-API
 // Läuft als Cloudflare Pages Function unter /api/*
 // Benötigt: D1-Binding "DB" + Secret "JWT_SECRET" (siehe README.md)
+//
+// Dieses Projekt ist der Nachfolger des früheren "Beton-Buben"-Stadionbau-
+// Tools, umgebaut auf unser neues Projekt: Sankt Cobble, ein mittelalterliches
+// Dorf in Minecraft. Die grundlegende Mechanik (Aufgaben, Baufortschritt,
+// Kalender, Punkte-Shop, Rangliste, Dateien, Zeiterfassung, Verwaltung) ist
+// identisch geblieben — nur eingefärbt aufs Dorfthema. Aus einer früheren
+// "Stadion-Layer" (Blocklage eines Stadions) ist jetzt ein "Gebäude" des
+// Dorfes geworden (z. B. Schmiede, Kirche, Marktplatz, Stadtmauer, Gasthaus).
+//
+// HINWEIS FÜR WARTUNG: Intern heißen die D1-Tabelle/-Spalte weiterhin
+// "stadium_layers" / "layer_nr" und die API-Routen weiterhin
+// "/stadion/layers/*" — das ist reine Altlast aus dem Ursprungsprojekt und
+// rein technisch, damit KEINE neue D1-Migration nötig ist, wenn die
+// bestehende Datenbank weiterverwendet wird. Nach außen (Texte, Symbole,
+// Benachrichtigungen) heißt es überall "Gebäude"/"Dorf".
 //
 // WICHTIG — KEINE D1-MIGRATION MEHR NÖTIG!
 // Erwartete/verbrauchte Zeit, Liste der zugewiesenen Spieler-IDs, ein
 // optionaler Link, die Verknüpfung zu einem Litematica-Block-Layer, der
-// geplante Termin (Datum + Uhrzeit) UND jetzt auch die geplante DAUER eines
+// geplante Termin (Datum + Uhrzeit) UND die geplante DAUER eines
 // Kalendereintrags/Events werden als kleines JSON-Päckchen in ein bereits
 // vorhandenes Textfeld gepackt:
 //   - Aufgaben:            im Feld "notiz"
-//   - Stadion-Layer:        im Feld "name", angehängt hinter einem unsichtbaren
-//                            Trennzeichen, sodass der eigentliche Layer-Name beim
-//                            Anzeigen sauber abgetrennt bleibt.
-//   - Kalender-Einträge:    im Feld "beschreibung", genau wie bei Layern hinter
-//                            einem unsichtbaren Trennzeichen angehängt.
+//   - Dorf-Gebäude:         im Feld "name", angehängt hinter einem unsichtbaren
+//                            Trennzeichen, sodass der eigentliche Gebäudename
+//                            beim Anzeigen sauber abgetrennt bleibt.
+//   - Kalender-Einträge:    im Feld "beschreibung", genau wie bei Gebäuden
+//                            hinter einem unsichtbaren Trennzeichen angehängt.
 // Siehe packMeta() / unpackMeta() weiter unten für die Details.
 //
-// NEU (Schematic-Platzierung):
+// Schematic-Platzierung:
 //   Das Frontend zeigt ein Dashboard-Panel, in dem der Admin X/Y/Z-Koordinaten
-//   für die Schematic-Platzierung einträgt (api("/schematic")). Dieser
-//   Endpunkt fehlte bisher komplett im Backend — dadurch schlug der
-//   Promise.all() beim Laden der Übersicht mit einem 404 fehl und das
-//   Dashboard blieb dauerhaft bei "Lade Baustelle …" hängen. Behoben, indem
-//   die Tabelle beim ersten Zugriff automatisch angelegt wird (kein manuelles
-//   D1-Migrationsskript nötig) und /schematic GET/POST bedient wird.
+//   für die Platzierung der Dorf-Schematic einträgt (api("/schematic")). Die
+//   Tabelle wird beim ersten Zugriff automatisch angelegt (kein manuelles
+//   D1-Migrationsskript nötig) und /schematic GET/POST bedient sie.
 //
-// NEU (Kalender-Dauer):
-//   Kalender-Einträge/Events können jetzt eine "erwartete Dauer" bekommen
-//   (genau wie Aufgaben/Layer über die HH:MM-Eingabe). Wird als "erw"
-//   (Sekunden) im selben Meta-Päckchen im Feld "beschreibung" gespeichert.
-//   Der Zeitstrahl-Tab zeigt Kalender-Einträge/Events jetzt ebenfalls als
-//   Balken an — in eigenen Farben (Kalender-Eintrag: amber, Event: lila),
-//   damit sie sich optisch von Aufgaben/Layern abheben.
+// Kalender-Dauer:
+//   Kalender-Einträge/Events können eine "erwartete Dauer" bekommen (genau
+//   wie Aufgaben/Gebäude über die HH:MM-Eingabe). Wird als "erw" (Sekunden)
+//   im selben Meta-Päckchen im Feld "beschreibung" gespeichert. Der
+//   Zeitstrahl-Tab zeigt Kalender-Einträge/Events ebenfalls als Balken an —
+//   in eigenen Farben (Kalender-Eintrag: amber, Event: lila).
 //
-// NEU (3-Tage-Plan editierbar):
-//   Der Text im "📋 3-Tage-Plan"-Tab liegt jetzt in einer eigenen kleinen
-//   Tabelle (plan_3tage, id=1) statt hart im Frontend zu stehen. Admins
-//   können ihn direkt auf der Webseite bearbeiten und speichern — siehe
+// 3-Tage-Plan editierbar:
+//   Der Text im "📋 3-Tage-Plan"-Tab liegt in einer eigenen kleinen Tabelle
+//   (plan_3tage, id=1) statt hart im Frontend zu stehen. Admins können ihn
+//   direkt auf der Webseite bearbeiten und speichern — siehe
 //   ensurePlanTable()/DEFAULT_PLAN_3TAGE sowie die Endpunkte GET/POST
 //   /plan3tage weiter unten. Auch diese Tabelle wird beim ersten Zugriff
 //   automatisch angelegt, keine manuelle D1-Migration nötig.
-//
-// ENTFERNT (Bau-Gruppen & Vorschläge):
-//   Die Tabs "👷 Gruppen" und "💡 Vorschläge" wurden auf Wunsch komplett aus
-//   der App entfernt — inklusive aller zugehörigen Backend-Routen unten
-//   (/gruppen*, /vorschlaege*). Die D1-Tabellen bau_gruppen /
-//   bau_gruppen_mitglieder bleiben unangetastet in der Datenbank bestehen
-//   (keine Migration nötig), werden aber von der App nicht mehr angesprochen.
-//
-// HINWEIS: Diese Datei wurde für die neuen Frontend-Features
-// ("Zeitstrahl-Klick springt direkt zur Karte", "Neue Layer erscheint oben
-// im Stadion-Tab") NICHT verändert — beide Features sind reine
-// Frontend-Logik (app.js) und benötigen keine neuen/geänderten
-// Backend-Routen oder Datenbankfelder.
 
 import { BLOCK_LAYERS } from "./block-layers-data.js";
 
@@ -139,8 +137,11 @@ async function getRank(env, rankId) {
   return env.DB.prepare("SELECT * FROM ranks WHERE id = ?").bind(rankId).first();
 }
 
-async function sklaveRankId(env) {
-  const r = await env.DB.prepare("SELECT id FROM ranks WHERE name = 'Sklave'").first();
+// "Leibeigener" ist der Standard-Einstiegsrang für neue Dorfbewohner — der
+// niedrigste Rang, thematisch passend zum mittelalterlichen Dorf (früher
+// hieß dieser Rang im Stadion-Projekt "Sklave").
+async function leibeigenerRankId(env) {
+  const r = await env.DB.prepare("SELECT id FROM ranks WHERE name = 'Leibeigener'").first();
   return r ? r.id : null;
 }
 
@@ -164,14 +165,16 @@ function avatarFor(u) {
   return { typ: "kopf", wert: `https://mc-heads.net/avatar/${encodeURIComponent(u.gamertag)}/64` };
 }
 
+// Abzeichen entlang des Dorf-Wachstums — von der ersten Schaufel Erde bis
+// zur feierlichen Dorferöffnung.
 const BADGES = [
   { std: 1, name: "Grundstein gelegt", icon: "🧱" },
-  { std: 5, name: "Fundament", icon: "🏗️" },
-  { std: 10, name: "Rohbau", icon: "🧊" },
-  { std: 25, name: "Tribünen stehen", icon: "🪑" },
-  { std: 50, name: "Flutlicht an", icon: "💡" },
-  { std: 100, name: "Dach drauf", icon: "🏟️" },
-  { std: 200, name: "Stadion eröffnet", icon: "🏆" },
+  { std: 5, name: "Fundamente gelegt", icon: "🏗️" },
+  { std: 10, name: "Erstes Fachwerkhaus steht", icon: "🏚️" },
+  { std: 25, name: "Marktplatz gepflastert", icon: "🏪" },
+  { std: 50, name: "Kirchturm ragt empor", icon: "⛪" },
+  { std: 100, name: "Stadtmauer vollendet", icon: "🛡️" },
+  { std: 200, name: "Dorf eröffnet", icon: "🏆" },
 ];
 function badgeFor(std) {
   let cur = null;
@@ -188,7 +191,7 @@ function badgeFor(std) {
 //   ids   = Liste der User-IDs, die aktuell zugewiesen sind (Mehrfach-Zuweisung)
 //   link  = optionaler Link (z. B. Bauplan/Video) — nur bei Aufgaben genutzt
 //   blk   = Nummer des verknüpften Litematica-Block-Layers — nur bei
-//           Stadion-Layern genutzt (0 = keine Verknüpfung)
+//           Dorf-Gebäuden genutzt (0 = keine Verknüpfung)
 //   datum = geplantes Datum im Format YYYY-MM-DD ("" = kein Termin geplant)
 //   zeit  = geplante Uhrzeit im Format HH:MM ("" = keine Uhrzeit gesetzt)
 // Bei Kalender-Einträgen wird aus diesem Päckchen nur "erw" (Dauer) genutzt.
@@ -260,8 +263,8 @@ async function completedTasksCountFor(env, userId) {
   return row.c || 0;
 }
 
-// ---------- Mehrfach-Zuweisung (Aufgaben & Layer) — OHNE eigene D1-Tabellen ----------
-// Statt Junction-Tabellen (task_zuweisungen / layer_zuweisungen), die eine
+// ---------- Mehrfach-Zuweisung (Aufgaben & Gebäude) — OHNE eigene D1-Tabellen ----------
+// Statt Junction-Tabellen (task_zuweisungen / gebaeude_zuweisungen), die eine
 // Migration voraussetzen würden, steckt die Liste der zugewiesenen User-IDs
 // im Meta-Päckchen des jeweiligen Textfelds (siehe packMeta/unpackMeta oben).
 
@@ -325,7 +328,9 @@ async function isAssignedToTask(env, task, userId) {
   return ids.includes(userId);
 }
 
-// --- Stadion-Layer (Meta im Feld "name") ---
+// --- Dorf-Gebäude (Meta im Feld "name") ---
+// Intern weiterhin "stadium_layers"/"layer" genannt (siehe Hinweis oben),
+// fachlich handelt es sich um die Gebäude des Dorfes Sankt Cobble.
 
 async function layerMetaFull(env, layerId) {
   const row = await env.DB.prepare("SELECT name FROM stadium_layers WHERE id = ?").bind(layerId).first();
@@ -365,9 +370,9 @@ async function isAssignedToLayer(env, layer, userId) {
   return ids.includes(userId);
 }
 
-// Hängt an eine Liste von Aufgaben/Layern die jeweilige assignees-Liste sowie die
+// Hängt an eine Liste von Aufgaben/Gebäuden die jeweilige assignees-Liste sowie die
 // (aus dem Meta-Feld dekodierte) erwartete/verbrauchte Zeit, den Link (Aufgaben),
-// die verknüpfte Block-Layer-Nummer (Stadion-Layer) UND den geplanten Termin
+// die verknüpfte Block-Layer-Nummer (Dorf-Gebäude) UND den geplanten Termin
 // (Datum + Uhrzeit) an.
 async function attachTaskAssignees(env, tasks) {
   const out = [];
@@ -422,9 +427,9 @@ async function verteilePunkte(env, punkte, assignees, fallbackUserId) {
 
 // ---------- Schematic-Platzierung ----------
 // Eine einzige feste Zeile (id=1) mit den X/Y/Z-Koordinaten, an denen die
-// Schematic im Bauplan platziert werden soll. Die Tabelle wird beim ersten
-// Zugriff automatisch angelegt — dadurch ist keine manuelle D1-Migration
-// nötig, egal auf welchem Stand die bestehende Datenbank ist.
+// Dorf-Schematic im Bauplan platziert werden soll. Die Tabelle wird beim
+// ersten Zugriff automatisch angelegt — dadurch ist keine manuelle D1-
+// Migration nötig, egal auf welchem Stand die bestehende Datenbank ist.
 async function ensureSchematicTable(env) {
   await env.DB.exec(
     "CREATE TABLE IF NOT EXISTS schematic_platzierung (id INTEGER PRIMARY KEY CHECK (id = 1), x INTEGER, y INTEGER, z INTEGER)"
@@ -503,7 +508,7 @@ Nebenaufgabe nebenbei: Wollfarm (egal wer)
 > RP-Pause, weil alle Farmen fertig sind (Armor Trim holen) — 1 Std.
 
 @ Ungefähr 20:30
-Terraformen + Koordination des Stadions (beide) — 3,5 Std.
+Terraformen + Koordination des Dorfgeländes (beide) — 3,5 Std.
 Zidinator: AFK-Eisenfarm + Chunkloader bei der Froglight-Farm
 
 @ Ungefähr 00:00 = Tag 2 Ende!!!
@@ -514,7 +519,7 @@ Zidinator: AFK-Eisenfarm + Chunkloader bei der Froglight-Farm
 
 Totems schnorren — Gabriel/Florian (egal wer)
 Maze bauen + Windburst II besorgen
-Farmen + Bauen den ganzen Tag — Hauptziel`;
+Dorf-Gebäude + Bauen den ganzen Tag — Hauptziel`;
 
 // ---------- Benachrichtigungen ----------
 
@@ -625,14 +630,14 @@ export async function onRequest(context) {
       const hash = await hashPassword(passwort, salt);
       const countRow = await env.DB.prepare("SELECT COUNT(*) AS c FROM users").first();
       const isFirst = countRow.c === 0;
-      const kontoId = "BB-" + String(countRow.c + 1).padStart(3, "0");
-      const sklaveId = await sklaveRankId(env);
+      const kontoId = "SC-" + String(countRow.c + 1).padStart(3, "0");
+      const leibeigenerId = await leibeigenerRankId(env);
 
       const res = await env.DB.prepare(
         `INSERT INTO users (vorname, nachname, gamertag, password_hash, password_salt, konto_id, erstellt, aktiv, freigegeben, is_admin, rank_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
       )
-        .bind(vorname.trim(), nachname.trim(), gt, hash, salt, kontoId, nowIso(), isFirst ? 1 : 0, isFirst ? 1 : 0, sklaveId)
+        .bind(vorname.trim(), nachname.trim(), gt, hash, salt, kontoId, nowIso(), isFirst ? 1 : 0, isFirst ? 1 : 0, leibeigenerId)
         .run();
 
       const uid = res.meta.last_row_id;
@@ -710,7 +715,7 @@ export async function onRequest(context) {
       return json({ ok: true });
     }
 
-    // ---- SCHEMATIC-PLATZIERUNG ----
+    // ---- SCHEMATIC-PLATZIERUNG (Dorf) ----
     // GET ist für alle angemeldeten Nutzer offen (nur Anzeige), POST nur für Admins.
 
     if (path === "/schematic" && method === "GET") {
@@ -858,7 +863,7 @@ export async function onRequest(context) {
       if (!user.is_admin) return err("Nur für Admins.", 403);
       const { name, level, kann_aufgaben_zuweisen, kann_statistiken_sehen, kann_kalender_erstellen, farbe } = body;
       if (!name || !name.trim()) return err("Rangname fehlt.");
-      if (name.trim().toLowerCase() === "sklave") return err('Der Rang "Sklave" existiert bereits als niedrigster Rang.');
+      if (name.trim().toLowerCase() === "leibeigener") return err('Der Rang "Leibeigener" existiert bereits als niedrigster Rang.');
       const existing = await env.DB.prepare("SELECT id FROM ranks WHERE name = ?").bind(name.trim()).first();
       if (existing) return err("Dieser Rang existiert bereits.");
       const res = await env.DB.prepare(
@@ -883,12 +888,12 @@ export async function onRequest(context) {
       const rank = await env.DB.prepare("SELECT * FROM ranks WHERE id = ?").bind(id).first();
       if (!rank) return err("Rang nicht gefunden.", 404);
       const { level, kann_aufgaben_zuweisen, kann_statistiken_sehen, kann_kalender_erstellen, farbe } = body;
-      const isSklave = rank.name === "Sklave";
+      const isLeibeigener = rank.name === "Leibeigener";
       await env.DB.prepare(
         `UPDATE ranks SET level = ?, kann_aufgaben_zuweisen = ?, kann_statistiken_sehen = ?, kann_kalender_erstellen = ?, farbe = ? WHERE id = ?`
       )
         .bind(
-          isSklave ? 0 : Math.max(1, parseInt(level) || rank.level),
+          isLeibeigener ? 0 : Math.max(1, parseInt(level) || rank.level),
           kann_aufgaben_zuweisen ? 1 : 0,
           kann_statistiken_sehen ? 1 : 0,
           kann_kalender_erstellen ? 1 : 0,
@@ -905,7 +910,7 @@ export async function onRequest(context) {
       const id = rankDeleteMatch[1];
       const rank = await env.DB.prepare("SELECT * FROM ranks WHERE id = ?").bind(id).first();
       if (!rank) return err("Rang nicht gefunden.", 404);
-      if (rank.name === "Sklave") return err('Der Rang "Sklave" kann nicht gelöscht werden.');
+      if (rank.name === "Leibeigener") return err('Der Rang "Leibeigener" kann nicht gelöscht werden.');
       const inUse = await env.DB.prepare("SELECT COUNT(*) AS c FROM users WHERE rank_id = ?").bind(id).first();
       if (inUse.c > 0) return err("Diesem Rang sind noch Spieler zugeordnet — erst umverteilen.");
       await env.DB.prepare("DELETE FROM ranks WHERE id = ?").bind(id).run();
@@ -1241,7 +1246,10 @@ export async function onRequest(context) {
       return json({ ok: true });
     }
 
-    // ---- STADION-BAU (Block-Layer) ----
+    // ---- DORF-BAU (Gebäude) ----
+    // Intern weiterhin über die Route/Tabelle "stadion/layers" bzw.
+    // "stadium_layers" abgewickelt (siehe Hinweis ganz oben) — fachlich sind
+    // das die Gebäude von Sankt Cobble.
 
     if (path === "/stadion/layers" && method === "GET") {
       const { results } = await env.DB.prepare("SELECT * FROM stadium_layers ORDER BY layer_nr ASC").all();
@@ -1249,9 +1257,9 @@ export async function onRequest(context) {
     }
 
     if (path === "/stadion/layers" && method === "POST") {
-      if (!canAssign) return err("Keine Berechtigung, Stadion-Layer anzulegen.", 403);
+      if (!canAssign) return err("Keine Berechtigung, Gebäude anzulegen.", 403);
       const { name, punkte, zustaendig_user_id, zustaendig_user_ids, blocklayer_nr } = body;
-      if (!name || !name.trim()) return err("Name der Layer fehlt.");
+      if (!name || !name.trim()) return err("Name des Gebäudes fehlt.");
       const maxRow = await env.DB.prepare("SELECT COALESCE(MAX(layer_nr),0) AS m FROM stadium_layers").first();
       const nr = (maxRow.m || 0) + 1;
 
@@ -1280,7 +1288,7 @@ export async function onRequest(context) {
       const blkWunsch = Math.max(0, parseInt(blocklayer_nr) || 0);
       const blk = blkWunsch && BLOCK_LAYERS.some((bl) => bl.nr === blkWunsch) ? blkWunsch : 0;
       // Erwartete Zeit, Zuweisungs-IDs, Block-Layer-Verknüpfung UND geplanter
-      // Termin direkt in einem Schritt hinter den Layer-Namen packen.
+      // Termin direkt in einem Schritt hinter den Gebäudenamen packen.
       const nameWert = packMeta(name.trim(), { erw: erwSek, verb: 0, ids: assignedTargets.map((t) => t.id), blk, datum: datumWert, zeit: zeitWert });
 
       const res = await env.DB.prepare(
@@ -1296,15 +1304,15 @@ export async function onRequest(context) {
           env,
           assignedTargets.map((t) => t.id),
           "LAYER_ZUGEWIESEN",
-          "Stadion-Layer zugewiesen",
-          `${meName} hat dir die Layer „${name.trim()}" zugewiesen.`,
+          "Gebäude zugewiesen",
+          `${meName} hat dir das Gebäude „${name.trim()}" zugewiesen.`,
           "stadion"
         );
       }
       return json({ id: newId, layer_nr: nr });
     }
 
-    // Admin/Berechtigte können eine Layer JEDERZEIT neu zuweisen — auch wenn
+    // Admin/Berechtigte können ein Gebäude JEDERZEIT neu zuweisen — auch wenn
     // bereits jemand zugewiesen ist. Erwartete/verbrauchte Zeit, die
     // Block-Layer-Verknüpfung UND der geplante Termin bleiben erhalten.
     const layerAssignMatch = path.match(/^\/stadion\/layers\/(\d+)\/zuweisen$/);
@@ -1312,7 +1320,7 @@ export async function onRequest(context) {
       if (!canAssign) return err("Keine Berechtigung.", 403);
       const id = layerAssignMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
       const { base: layerBaseName } = unpackMeta(layer.name);
       const { user_id, user_ids } = body;
       let ids = Array.isArray(user_ids) ? user_ids.map((x) => Number(x)).filter(Boolean) : [];
@@ -1334,33 +1342,33 @@ export async function onRequest(context) {
         .bind(zId, zName, user.id, id).run();
       await setLayerAssignees(env, id, assignedTargets.map((t) => t.id));
       if (assignedTargets.length) {
-        await notifyMany(env, assignedTargets.map((t) => t.id), "LAYER_ZUGEWIESEN", "Stadion-Layer zugewiesen", `${meName} hat dir die Layer „${layerBaseName}" zugewiesen.`, "stadion");
+        await notifyMany(env, assignedTargets.map((t) => t.id), "LAYER_ZUGEWIESEN", "Gebäude zugewiesen", `${meName} hat dir das Gebäude „${layerBaseName}" zugewiesen.`, "stadion");
       }
       return json({ ok: true });
     }
 
-    // Admin/Berechtigte können die verknüpfte Litematica-Blockliste einer
-    // bestehenden Layer jederzeit ändern oder entfernen (blocklayer_nr = 0).
+    // Admin/Berechtigte können die verknüpfte Litematica-Blockliste eines
+    // bestehenden Gebäudes jederzeit ändern oder entfernen (blocklayer_nr = 0).
     const layerBlockLinkMatch = path.match(/^\/stadion\/layers\/(\d+)\/blockliste$/);
     if (layerBlockLinkMatch && method === "POST") {
       if (!canAssign) return err("Keine Berechtigung.", 403);
       const id = layerBlockLinkMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
       const blkWunsch = Math.max(0, parseInt(body.blocklayer_nr) || 0);
       const blk = blkWunsch && BLOCK_LAYERS.some((bl) => bl.nr === blkWunsch) ? blkWunsch : 0;
       await setLayerMeta(env, id, { blk });
       return json({ ok: true, blocklayer_nr: blk });
     }
 
-    // Admin/Berechtigte können den geplanten Termin (Datum + Uhrzeit) einer
-    // Stadion-Layer nachträglich ändern/entfernen — z. B. direkt aus dem Zeitstrahl heraus.
+    // Admin/Berechtigte können den geplanten Termin (Datum + Uhrzeit) eines
+    // Gebäudes nachträglich ändern/entfernen — z. B. direkt aus dem Zeitstrahl heraus.
     const layerTerminMatch = path.match(/^\/stadion\/layers\/(\d+)\/termin$/);
     if (layerTerminMatch && method === "POST") {
       if (!canAssign) return err("Keine Berechtigung.", 403);
       const id = layerTerminMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
       const datumWert = sanitizeDatum(body.datum);
       const zeitWert = sanitizeZeit(body.zeit);
       await setLayerMeta(env, id, { datum: datumWert, zeit: zeitWert });
@@ -1371,10 +1379,10 @@ export async function onRequest(context) {
     if (layerStartMatch && method === "POST") {
       const id = layerStartMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
-      if (layer.status !== "OFFEN") return err("Layer kann nicht gestartet werden.");
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
+      if (layer.status !== "OFFEN") return err("Gebäude kann nicht gestartet werden.");
       const hatZuweisung = layer.zustaendig_user_id || (await layerAssigneeIds(env, id)).length > 0;
-      if (hatZuweisung && !(await isAssignedToLayer(env, layer, user.id)) && !canAssign) return err("Diese Layer ist bereits jemand anderem zugewiesen.", 403);
+      if (hatZuweisung && !(await isAssignedToLayer(env, layer, user.id)) && !canAssign) return err("Dieses Gebäude ist bereits jemand anderem zugewiesen.", 403);
       await env.DB.prepare("UPDATE stadium_layers SET status = 'LAEUFT', start_zeit = ?, zustaendig_user_id = ?, zustaendig_name = ? WHERE id = ?")
         .bind(nowIso(), layer.zustaendig_user_id || user.id, layer.zustaendig_name || meName, id).run();
       if (!hatZuweisung) await setLayerAssignees(env, id, [user.id]);
@@ -1385,8 +1393,8 @@ export async function onRequest(context) {
     if (layerPauseMatch && method === "POST") {
       const id = layerPauseMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
-      if (layer.status !== "LAEUFT") return err("Nur laufende Layer können pausiert werden.");
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
+      if (layer.status !== "LAEUFT") return err("Nur laufende Gebäude können pausiert werden.");
       if (!(await isAssignedToLayer(env, layer, user.id)) && !canAssign) return err("Keine Berechtigung.", 403);
       const { verb } = unpackMeta(layer.name);
       const zusatz = layer.start_zeit ? Math.max(0, (Date.now() - new Date(layer.start_zeit).getTime()) / 1000) : 0;
@@ -1400,8 +1408,8 @@ export async function onRequest(context) {
     if (layerResumeMatch && method === "POST") {
       const id = layerResumeMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
-      if (layer.status !== "PAUSIERT") return err("Nur pausierte Layer können fortgesetzt werden.");
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
+      if (layer.status !== "PAUSIERT") return err("Nur pausierte Gebäude können fortgesetzt werden.");
       if (!(await isAssignedToLayer(env, layer, user.id)) && !canAssign) return err("Keine Berechtigung.", 403);
       await env.DB.prepare("UPDATE stadium_layers SET status = 'LAEUFT', start_zeit = ? WHERE id = ?").bind(nowIso(), id).run();
       return json({ ok: true });
@@ -1411,7 +1419,7 @@ export async function onRequest(context) {
     if (layerCompleteMatch && method === "POST") {
       const id = layerCompleteMatch[1];
       const layer = await env.DB.prepare("SELECT * FROM stadium_layers WHERE id = ?").bind(id).first();
-      if (!layer) return err("Layer nicht gefunden.", 404);
+      if (!layer) return err("Gebäude nicht gefunden.", 404);
       if (!(await isAssignedToLayer(env, layer, user.id)) && !canAssign) return err("Keine Berechtigung.", 403);
       const { base, verb } = unpackMeta(layer.name);
       let verbrauchte = verb;
@@ -1427,8 +1435,8 @@ export async function onRequest(context) {
         env,
         [layer.zugewiesen_von].filter((x) => x && x !== user.id),
         "LAYER_FERTIG",
-        "Stadion-Layer fertiggestellt",
-        `${meName} hat die Layer „${base}" fertiggestellt. Das Stadion wächst! 🏟️`,
+        "Gebäude fertiggestellt",
+        `${meName} hat das Gebäude „${base}" fertiggestellt. Sankt Cobble wächst! 🏘️`,
         "stadion"
       );
       return json({ ok: true });
@@ -1477,7 +1485,7 @@ export async function onRequest(context) {
       const t = typ === "EVENT" ? "EVENT" : "EINTRAG";
       const erwSek = Math.max(0, parseInt(body.erwartete_minuten) || 0) * 60;
       // Dauer wird hinter der eigentlichen Beschreibung (unsichtbar) mitgespeichert —
-      // genau wie bei Aufgaben/Layern, damit keine D1-Migration nötig ist.
+      // genau wie bei Aufgaben/Gebäuden, damit keine D1-Migration nötig ist.
       const beschreibungWert = packMeta((beschreibung || "").trim(), { erw: erwSek });
       const res = await env.DB.prepare(
         `INSERT INTO kalender_eintraege (typ, titel, beschreibung, datum, zeit, erstellt_von, ersteller_name, erstellt_am)
