@@ -12,7 +12,7 @@ let state = {
   blockFocusNr: null,     // Welcher Block-Layer beim Öffnen des Blöcke-Tabs fokussiert werden soll
   zeitstrahlDatum: null,  // Aktuell gewähltes Datum im Zeitstrahl-Tab (YYYY-MM-DD)
   zeitstrahlHandle: null, // Live-Update-Intervall, damit überzogene/laufende Termine im Zeitstrahl live weiterwachsen
-  model3d: null,          // Persistenter State des 3D-Stadion-Viewers (siehe ganz unten), überlebt Dashboard-Refreshs
+  model3d: null,          // Persistenter State des 3D-Dorf-Viewers (siehe ganz unten), überlebt Dashboard-Refreshs
 };
 
 const $app = document.getElementById("app");
@@ -60,8 +60,8 @@ function fmtClock(ms) {
   const ss = String(s % 60).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
 }
-// Countdown-Formatierung für die erwartete Zeit einer Aufgabe/Layer: zählt ab dem
-// erwarteten Wert runter, läuft bei Überschreitung mit "+" ins Minus.
+// Countdown-Formatierung für die erwartete Zeit einer Aufgabe/eines Gebäudes: zählt
+// ab dem erwarteten Wert runter, läuft bei Überschreitung mit "+" ins Minus.
 function fmtCountdown(remainingSeconds) {
   const overtime = remainingSeconds < 0;
   const s = Math.abs(Math.round(remainingSeconds));
@@ -71,7 +71,7 @@ function fmtCountdown(remainingSeconds) {
   return (overtime ? "+" : "") + `${hh}:${mm}:${ss}`;
 }
 // Statische HH:MM-Anzeige einer Gesamtdauer (z. B. gesetzte erwartete Zeit
-// einer noch nicht gestarteten Aufgabe/Layer) — ohne Sekunden, ohne Countdown.
+// einer noch nicht gestarteten Aufgabe/eines Gebäudes) — ohne Sekunden, ohne Countdown.
 function fmtHM(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds || 0));
   const hh = String(Math.floor(s / 3600)).padStart(2, "0");
@@ -104,7 +104,7 @@ function avatarHtml(avatar, size) {
   return `<img class="avatar-chip" src="${avatar.wert}" width="${size}" height="${size}" alt="" loading="lazy" />`;
 }
 
-const EMOJI_CHOICES = ["🧱", "🏗️", "⛏️", "🪓", "🔨", "🦺", "👷", "🧊", "🪑", "💡", "🏟️", "🏆", "🐷", "🧟", "🦧", "🐸"];
+const EMOJI_CHOICES = ["🧱", "🏗️", "⛏️", "🪓", "🔨", "🦺", "👷", "🧊", "🪑", "💡", "🏰", "🏆", "🐷", "🧟", "🦧", "🐸"];
 
 // ---------- Moderne Mehrfach-Auswahl ----------
 function ensureAssignmentStyles() {
@@ -252,7 +252,7 @@ function zeitEingabeHtml() {
     </div>`;
 }
 
-// Eingabefeld für den geplanten Termin (Datum + Uhrzeit) einer Aufgabe/Layer.
+// Eingabefeld für den geplanten Termin (Datum + Uhrzeit) einer Aufgabe/eines Gebäudes.
 // Getrennt von der "Erwarteten Zeit" oben — das ist die DAUER, das hier ist
 // WANN es losgehen soll. Wird beim Anlegen mitgeschickt und erscheint dann
 // im "Zeitstrahl"-Tab als Balken im 24-Stunden-Überblick.
@@ -278,15 +278,15 @@ function taskLinkButtonHtml(t) {
   return `<a class="btn small secondary task-link-btn" href="${escapeHtml(t.link)}" target="_blank" rel="noopener noreferrer">🔗 Link</a>`;
 }
 
-// Kleine Info-Zeile mit dem geplanten Termin einer Aufgabe/Layer (falls gesetzt).
+// Kleine Info-Zeile mit dem geplanten Termin einer Aufgabe/eines Gebäudes (falls gesetzt).
 function terminBadgeHtml(item) {
   if (!item.geplant_datum) return "";
   return `<div class="task-meta">📅 ${escapeHtml(fmtTerminKurz(item.geplant_datum, item.geplant_zeit))}</div>`;
 }
 
-// Kleine Inline-Bearbeitung des geplanten Termins direkt an einer Aufgabe/Layer
-// (nur für Berechtigte sichtbar). Speichert sofort bei Änderung, analog zur
-// Blockliste-Schnellauswahl.
+// Kleine Inline-Bearbeitung des geplanten Termins direkt an einer Aufgabe/einem
+// Gebäude (nur für Berechtigte sichtbar). Speichert sofort bei Änderung, analog
+// zur Blockliste-Schnellauswahl.
 function terminQuickEditHtml(kind, id, datum, zeit) {
   const key = `${kind}-${id}`;
   return `<span class="termin-quickedit">
@@ -318,9 +318,9 @@ function wireTerminControls(callback) {
   });
 }
 
-// ---------- Neu-Zuweisen (Aufgaben & Layer) ----------
-// Admin/Berechtigte können eine Aufgabe/Layer JEDERZEIT neu zuweisen — auch wenn
-// bereits jemand zugewiesen ist oder sie freiwillig angenommen wurde. Erscheint
+// ---------- Neu-Zuweisen (Aufgaben & Gebäude) ----------
+// Admin/Berechtigte können eine Aufgabe/ein Gebäude JEDERZEIT neu zuweisen — auch
+// wenn bereits jemand zugewiesen ist oder sie freiwillig angenommen wurde. Erscheint
 // als kleiner "🔄 Neu zuweisen"-Button, der einen Mehrfach-Auswahl-Picker aufklappt
 // (mit den aktuell Zugewiesenen vorausgewählt) plus einen "Speichern"-Button.
 
@@ -371,10 +371,32 @@ function wireReassignControls(callback) {
   });
 }
 
-// ---------- Blöcke: verknüpfte Litematica-Blockliste je Stadion-Layer ----------
+// ---------- Gebäude-Icons ----------
+// Ordnet einem Gebäudenamen ein passendes Emoji zu, damit die Dorf-Übersicht auf
+// den ersten Blick erkennbar ist (Schmiede, Kirche, Marktplatz, Stadtmauer,
+// Gasthaus, …). Fällt bei unbekannten Namen auf ein generisches Haus-Symbol zurück.
+function gebaeudeIcon(name) {
+  const n = (name || "").toLowerCase();
+  if (n.includes("schmiede")) return "⚒️";
+  if (n.includes("kirche") || n.includes("kapelle")) return "⛪";
+  if (n.includes("markt")) return "🏪";
+  if (n.includes("mauer") || n.includes("wall") || n.includes("tor")) return "🧱";
+  if (n.includes("gasthaus") || n.includes("wirtshaus") || n.includes("taverne")) return "🍺";
+  if (n.includes("turm")) return "🗼";
+  if (n.includes("brunnen")) return "⛲";
+  if (n.includes("mühle")) return "🌾";
+  if (n.includes("stall")) return "🐴";
+  if (n.includes("bauernhof") || n.includes("farm")) return "🚜";
+  if (n.includes("hafen") || n.includes("steg")) return "⚓";
+  if (n.includes("rathaus")) return "🏛️";
+  if (n.includes("friedhof")) return "⚰️";
+  return "🏠";
+}
+
+// ---------- Blöcke: verknüpfte Litematica-Blockliste je Dorf-Gebäude ----------
 // Holt (gecacht) die Liste aller Litematica-Block-Layer vom Server. Wird beim
-// Anlegen einer Stadion-Layer als Auswahl angeboten und beim Anzeigen einer
-// Layer genutzt, um den "🧱 Blöcke"-Button + die Schnellverknüpfung zu bauen.
+// Anlegen eines Dorf-Gebäudes als Auswahl angeboten und beim Anzeigen eines
+// Gebäudes genutzt, um den "🧱 Blöcke"-Button + die Schnellverknüpfung zu bauen.
 async function loadBlockLayers() {
   if (state.blockLayers) return state.blockLayers;
   const { layers } = await api("/block-layers");
@@ -382,16 +404,16 @@ async function loadBlockLayers() {
   return layers;
 }
 
-// Auswahlfeld für die Block-Layer-Verknüpfung im "Neue Layer anlegen"-Formular.
+// Auswahlfeld für die Block-Layer-Verknüpfung im "Neues Gebäude anlegen"-Formular.
 function blockLayerSelectHtml(blockLayers, selectedNr) {
   return `
-    <select name="blocklayer_nr" class="select-dark block-layer-select" title="Verknüpft diese Stadion-Layer mit einer Materialliste aus dem Bauplan">
+    <select name="blocklayer_nr" class="select-dark block-layer-select" title="Verknüpft dieses Gebäude mit einer Materialliste aus dem Bauplan">
       <option value="0">🧱 Blockliste verknüpfen (optional) …</option>
       ${blockLayers.map((bl) => `<option value="${bl.nr}" ${bl.nr === selectedNr ? "selected" : ""}>Litematica-Layer ${bl.nr} (${bl.total} Blöcke)</option>`).join("")}
     </select>`;
 }
 
-// Kleine Inline-Auswahl an einer bestehenden Stadion-Layer, mit der Admin/
+// Kleine Inline-Auswahl an einem bestehenden Dorf-Gebäude, mit der Admin/
 // Berechtigte die verknüpfte Blockliste jederzeit ändern oder entfernen können.
 function blockLinkQuickEditHtml(layerId, currentNr, blockLayers) {
   if (!blockLayers || !blockLayers.length) return "";
@@ -402,7 +424,7 @@ function blockLinkQuickEditHtml(layerId, currentNr, blockLayers) {
     </select>`;
 }
 
-// "🧱 Blöcke"-Button an einer Stadion-Layer — springt in den Blöcke-Tab und
+// "🧱 Blöcke"-Button an einem Dorf-Gebäude — springt in den Blöcke-Tab und
 // scrollt direkt zur verknüpften Litematica-Layer.
 function blocksJumpButtonHtml(l) {
   if (!l.blocklayer_nr) return "";
@@ -518,10 +540,12 @@ function removeRetiredTabs() {
 // Beschriftungen (inkl. Emoji links vor dem Namen) für alle Abteilungen/Tabs.
 // Wird einmalig beim Boot über die vorhandenen Tab-Buttons gelegt — so muss
 // die index.html nicht angepasst werden, egal welchen Text sie ursprünglich hatte.
+// Hinweis: Der Tab-Key "stadion" wurde bewusst beibehalten (matcht weiterhin
+// die Backend-Routen /stadion/layers/*), zeigt aber nach außen "Dorfbau" an.
 const TAB_LABELS = {
   dashboard: "🏠 Übersicht",
   aufgaben: "📋 Aufgaben",
-  stadion: "🏟️ Stadion",
+  stadion: "🏘️ Dorfbau",
   bloecke: "🧱 Blöcke",
   zeitstrahl: "🕒 Zeitstrahl",
   shop: "🛒 Shop",
@@ -595,7 +619,7 @@ async function loadNotifPanel() {
 }
 
 function notifIcon(typ) {
-  return { AUFGABE_ZUGEWIESEN: "📋", AUFGABE_ERLEDIGT: "✅", LAYER_ZUGEWIESEN: "🏟️", LAYER_FERTIG: "🧱", SHOP_KAUF: "🛒", SHOP_ERLEDIGT: "🎁", EVENT_NEU: "📅", DATEI_NEU: "📎", PUNKTE_GUTSCHRIFT: "🪙" }[typ] || "🔔";
+  return { AUFGABE_ZUGEWIESEN: "📋", AUFGABE_ERLEDIGT: "✅", LAYER_ZUGEWIESEN: "🏠", LAYER_FERTIG: "🏘️", SHOP_KAUF: "🛒", SHOP_ERLEDIGT: "🎁", EVENT_NEU: "📅", DATEI_NEU: "📎", PUNKTE_GUTSCHRIFT: "🪙" }[typ] || "🔔";
 }
 
 function updateNotifBadge(count) {
@@ -642,7 +666,7 @@ function checkBrowserNotifPermission() {
 function fireBrowserNotification(n) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   try {
-    const notif = new Notification("🧱 " + n.titel, { body: n.text || "", tag: "bb-" + n.id });
+    const notif = new Notification("🏘️ " + n.titel, { body: n.text || "", tag: "sc-" + n.id });
     notif.onclick = () => { window.focus(); };
   } catch { /* Browser blockiert evtl. */ }
 }
@@ -661,9 +685,9 @@ function renderAuth(mode) {
     $app.innerHTML = `
       <div class="auth-wrap">
         <div class="auth-card">
-          <div class="auth-logo"><div class="auth-logo-plaque"><img src="logo-full.png" alt="Beton-Buben GmbH" /></div></div>
-          <h1>Beton-Buben</h1>
-          <div class="subtitle">Stadionbau · Melde dich mit deinem Minecraft-Konto an</div>
+          <div class="auth-logo"><div class="auth-logo-plaque"><img src="logo-full.png" alt="Sankt Cobble" /></div></div>
+          <h1>Sankt Cobble</h1>
+          <div class="subtitle">Dorfbau · Melde dich mit deinem Minecraft-Konto an</div>
           <form id="loginForm">
             <label>Minecraft Gamertag</label>
             <input type="text" name="gamertag" autocomplete="username" required />
@@ -691,9 +715,9 @@ function renderAuth(mode) {
     $app.innerHTML = `
       <div class="auth-wrap">
         <div class="auth-card">
-          <div class="auth-logo"><div class="auth-logo-plaque"><img src="logo-full.png" alt="Beton-Buben GmbH" /></div></div>
+          <div class="auth-logo"><div class="auth-logo-plaque"><img src="logo-full.png" alt="Sankt Cobble" /></div></div>
           <h1>Neues Konto</h1>
-          <div class="subtitle">Werde Teil der Beton-Buben Bau-Crew</div>
+          <div class="subtitle">Werde Teil der Dorfgemeinschaft von Sankt Cobble</div>
           <form id="regForm">
             <label>Vorname</label>
             <input type="text" name="vorname" required />
@@ -759,7 +783,7 @@ function render() {
   const views = {
     dashboard: renderDashboard,
     aufgaben: renderAufgaben,
-    stadion: renderStadion,
+    stadion: renderDorfbau,
     bloecke: renderBloecke,
     zeitstrahl: renderZeitstrahl,
     shop: renderShop,
@@ -776,7 +800,7 @@ function render() {
 }
 
 // ---------- Schematic-Platzierung (Dashboard-Hinweis) ----------
-// Zeigt allen an, bei welcher Koordinate die Schematic platziert werden soll.
+// Zeigt allen an, bei welcher Koordinate die Dorf-Schematic platziert werden soll.
 // Nur der Admin kann die drei Felder (X/Y/Z) bearbeiten und speichern.
 function schematicPanelHtml(coords, isAdmin) {
   const hatKoords = coords && coords.x !== null && coords.y !== null && coords.z !== null;
@@ -784,7 +808,7 @@ function schematicPanelHtml(coords, isAdmin) {
     return `
     <div class="panel schematic-panel">
       <h2>🧭 Schematic-Platzierung</h2>
-      <div class="subtitle" style="margin-bottom:12px;">Trage hier ein, bei welcher Koordinate die Schematic im Bauplan platziert werden soll — sichtbar für die ganze Crew.</div>
+      <div class="subtitle" style="margin-bottom:12px;">Trage hier ein, bei welcher Koordinate die Dorf-Schematic im Bauplan platziert werden soll — sichtbar für die ganze Dorfgemeinschaft.</div>
       <form id="schematicForm" class="task-form">
         <input type="number" step="1" name="x" placeholder="z. B. 108" class="num-input" value="${coords && coords.x !== null ? coords.x : ""}" />
         <span class="zeit-label">X</span>
@@ -800,8 +824,8 @@ function schematicPanelHtml(coords, isAdmin) {
     <div class="panel schematic-panel">
       <h2>🧭 Schematic-Platzierung</h2>
       <div class="subtitle">${hatKoords
-        ? `Die Schematic soll bei Koordinate <strong>X: ${coords.x}</strong>, <strong>Y: ${coords.y}</strong>, <strong>Z: ${coords.z}</strong> platziert werden.`
-        : "Es wurde noch keine Koordinate für die Schematic hinterlegt — frag einen Admin."}</div>
+        ? `Die Dorf-Schematic soll bei Koordinate <strong>X: ${coords.x}</strong>, <strong>Y: ${coords.y}</strong>, <strong>Z: ${coords.z}</strong> platziert werden.`
+        : "Es wurde noch keine Koordinate für die Dorf-Schematic hinterlegt — frag einen Admin."}</div>
     </div>`;
 }
 
@@ -817,25 +841,25 @@ function miniStatsRowHtml(me) {
     </div>`;
 }
 
-// ---------- 3D-Modell des Stadions (Litematica-Bauplan als echtes, drehbares 3D) ----------
+// ---------- 3D-Modell des Dorfes (Litematica-Bauplan als echtes, drehbares 3D) ----------
 // Das komplette Litematica-Schematic wurde einmalig serverseitig in ein sehr
 // kompaktes Binärformat vorgerechnet (Oberflächen-Meshing statt einer Cloud aus
 // Einzel-Blöcken — sonst wären das >800.000 Würfel). Diese Datei liegt unter
-// /plaene/stadion-modell.bin (genau wie die .litematic daneben). Hier im Browser
+// /plaene/dorf-modell.bin (genau wie die .litematic daneben). Hier im Browser
 // wird sie per Three.js als echtes, mit der Maus/den Fingern drehbares 3D-Modell
 // dargestellt — persistiert über state.model3d, damit der Viewer beim
 // automatischen Dashboard-Refresh nicht jedes Mal neu aufgebaut werden muss.
 
-const MODEL3D_BIN_URL = "/plaene/stadion-modell.bin";
+const MODEL3D_BIN_URL = "/plaene/dorf-modell.bin";
 const THREE_CDN_BASE = "https://cdn.jsdelivr.net/npm/three@0.128.0";
 
 function modell3dPanelHtml() {
   return `
     <div class="panel modell3d-panel">
       <div class="toolbar" style="margin-bottom:2px;">
-        <h2 style="margin:0;">🧊 3D-Modell des Stadions</h2>
+        <h2 style="margin:0;">🧊 3D-Modell des Dorfes</h2>
       </div>
-      <div class="subtitle" style="margin:6px 0 10px;">Direkt aus dem Litematica-Bauplan berechnet — zum Drehen einfach mit der Maus (oder dem Finger) ziehen, mit dem Mausrad zoomen.</div>
+      <div class="subtitle" style="margin:6px 0 10px;">Direkt aus dem Litematica-Bauplan von Sankt Cobble berechnet — zum Drehen einfach mit der Maus (oder dem Finger) ziehen, mit dem Mausrad zoomen.</div>
       <div class="modell3d-canvas-wrap" id="modell3dWrap">
         <div class="modell3d-toolbar">
           <button type="button" id="modell3dAutorotate" title="Automatisch drehen">🔄 Auto-Drehung</button>
@@ -876,7 +900,7 @@ async function ensureThreeLoaded() {
 // Header "STM1" + version + vertexCount + indexCount + Bounding-Box (int16 x6),
 // gefolgt von Positionen (int16 x3/Vertex), Normalen (int8 x3/Vertex),
 // Farben (uint8 x3/Vertex) und dem Index-Puffer (uint32).
-async function fetchStadionModelData(onProgress) {
+async function fetchDorfModelData(onProgress) {
   const res = await fetch(MODEL3D_BIN_URL);
   if (!res.ok) throw new Error("3D-Modelldaten nicht gefunden (" + res.status + ")");
   const total = Number(res.headers.get("content-length")) || 0;
@@ -953,13 +977,13 @@ async function initOrAttach3DModel() {
   // Lade-Anzeige, während Three.js + Modelldaten geladen werden.
   const loadingEl = document.createElement("div");
   loadingEl.className = "modell3d-loading";
-  loadingEl.innerHTML = `<div>🏗️ Baue 3D-Modell auf …</div><div class="modell3d-progress"><div class="modell3d-progress-fill" id="modell3dProgressFill"></div></div>`;
+  loadingEl.innerHTML = `<div>🏘️ Baue 3D-Modell auf …</div><div class="modell3d-progress"><div class="modell3d-progress-fill" id="modell3dProgressFill"></div></div>`;
   wrap.appendChild(loadingEl);
   const fill = () => document.getElementById("modell3dProgressFill");
 
   try {
     await ensureThreeLoaded();
-    const data = await fetchStadionModelData((p) => { const f = fill(); if (f) f.style.width = Math.round(p * 100) + "%"; });
+    const data = await fetchDorfModelData((p) => { const f = fill(); if (f) f.style.width = Math.round(p * 100) + "%"; });
 
     const THREE = window.THREE;
     const { positions, normals, colorsU8, indices, bounds } = data;
@@ -1043,7 +1067,7 @@ async function initOrAttach3DModel() {
 
     restart3DModelLoop();
   } catch (err) {
-    wrap.innerHTML = `<div class="modell3d-error">🚧 3D-Modell konnte nicht geladen werden: ${escapeHtml(err.message)}<br><span style="font-size:.85em;opacity:.8;">Liegt stadion-modell.bin unter /plaene/ ?</span></div>`;
+    wrap.innerHTML = `<div class="modell3d-error">🚧 3D-Modell konnte nicht geladen werden: ${escapeHtml(err.message)}<br><span style="font-size:.85em;opacity:.8;">Liegt dorf-modell.bin unter /plaene/ ?</span></div>`;
   }
 }
 
@@ -1074,16 +1098,16 @@ function restart3DModelLoop() {
 
 // silent=true wird für den automatischen 20-Sekunden-Refresh genutzt (wenn im
 // heutigen Zeitstrahl-Mini-Panel gerade etwas läuft, siehe unten). Dabei wird
-// NICHT zuerst der "Lade Baustelle …"-Platzhalter angezeigt — genau das war
+// NICHT zuerst der "Lade Dorf …"-Platzhalter angezeigt — genau das war
 // der Grund für das kurze Aufblitzen/Flackern der Seite alle paar Sekunden.
 //
 // Reihenfolge der Panels wurde bewusst so gewählt, dass auf einem normalen
 // Desktop-Monitor (ohne Scrollen) direkt sichtbar sind: Mini-Statistik-Leiste,
-// offene Aufgaben/Layer + On/Off-Schalter, sowie Zeitstrahl + Baufortschritt.
-// "Meine Layer in Arbeit" ist jetzt Teil derselben Karte wie "Aufgaben in
-// Arbeit" — sobald dir eine Layer zugewiesen wird, erscheint sie dort mit.
+// offene Aufgaben/Gebäude + On/Off-Schalter, sowie Zeitstrahl + Baufortschritt.
+// "Meine Gebäude in Arbeit" ist jetzt Teil derselben Karte wie "Aufgaben in
+// Arbeit" — sobald dir ein Gebäude zugewiesen wird, erscheint es dort mit.
 // Direkt unter "Baufortschritt" folgt jetzt das drehbare 3D-Modell des
-// Stadions (siehe modell3dPanelHtml()/initOrAttach3DModel() weiter oben).
+// Dorfes (siehe modell3dPanelHtml()/initOrAttach3DModel() weiter oben).
 async function renderDashboard(opts = {}) {
   const silent = opts.silent === true;
 
@@ -1095,7 +1119,7 @@ async function renderDashboard(opts = {}) {
   if (state.workTimerHandle) clearInterval(state.workTimerHandle);
   stop3DModelLoop();
 
-  if (!silent) $app.innerHTML = `<div class="empty">Lade Baustelle …</div>`;
+  if (!silent) $app.innerHTML = `<div class="empty">Lade Dorf …</div>`;
   const me = await api("/me");
   state.me = me;
   applyTabVisibility();
@@ -1108,10 +1132,10 @@ async function renderDashboard(opts = {}) {
   ]);
   const overviewUsers = [];
   const meineAufgaben = tasks.filter((t) => (t.zustaendig_user_id === me.id || (t.assignees || []).some((a) => a.id === me.id)) && t.status !== "ERLEDIGT").slice(0, 4);
-  const meineLayer = layers.filter((l) => (l.zustaendig_user_id === me.id || (l.assignees || []).some((a) => a.id === me.id)) && l.status !== "FERTIG").slice(0, 4);
-  const fertigeLayer = layers.filter((l) => l.status === "FERTIG").length;
-  const layerGesamt = layers.length;
-  const layerProzent = layerGesamt ? Math.round((fertigeLayer / layerGesamt) * 100) : 0;
+  const meineGebaeude = layers.filter((l) => (l.zustaendig_user_id === me.id || (l.assignees || []).some((a) => a.id === me.id)) && l.status !== "FERTIG").slice(0, 4);
+  const fertigeGebaeude = layers.filter((l) => l.status === "FERTIG").length;
+  const gebaeudeGesamt = layers.length;
+  const gebaeudeProzent = gebaeudeGesamt ? Math.round((fertigeGebaeude / gebaeudeGesamt) * 100) : 0;
   const heutigDatum = todayStrLocal();
   const heutigeItems = buildZeitstrahlItems(tasks, layers, eintraege, heutigDatum);
 
@@ -1124,10 +1148,10 @@ async function renderDashboard(opts = {}) {
 
     <div class="grid grid-2">
       <div class="panel">
-        <h2>📋 Aufgaben & Layer in Arbeit</h2>
-        ${(meineAufgaben.length || meineLayer.length)
-          ? `<ul class="task-list">${meineAufgaben.map(dashboardTaskHtml).join("")}${meineLayer.map(dashboardLayerHtml).join("")}</ul>`
-          : `<div class="empty">Keine offenen Aufgaben oder Layer — schau bei „Aufgaben" oder „Stadion" vorbei.</div>`}
+        <h2>📋 Aufgaben & Gebäude in Arbeit</h2>
+        ${(meineAufgaben.length || meineGebaeude.length)
+          ? `<ul class="task-list">${meineAufgaben.map(dashboardTaskHtml).join("")}${meineGebaeude.map(dashboardLayerHtml).join("")}</ul>`
+          : `<div class="empty">Keine offenen Aufgaben oder Gebäude — schau bei „Aufgaben" oder „Dorfbau" vorbei.</div>`}
       </div>
 
       <div class="panel switch-panel">
@@ -1148,11 +1172,11 @@ async function renderDashboard(opts = {}) {
     </div>
 
     <div class="panel overview-progress-panel">
-      <h2>🏗️ Baufortschritt</h2>
+      <h2>🏘️ Baufortschritt</h2>
       <div class="stadium-progress-wrap">
-        <div class="stadium-progress-count">${fertigeLayer} von ${layerGesamt} Layern fertig</div>
-        <div class="stadium-progress"><div class="stadium-progress-fill" style="width:${layerProzent}%"></div></div>
-        <div class="stadium-progress-percent">${layerProzent}%</div>
+        <div class="stadium-progress-count">${fertigeGebaeude} von ${gebaeudeGesamt} Gebäuden fertig</div>
+        <div class="stadium-progress"><div class="stadium-progress-fill" style="width:${gebaeudeProzent}%"></div></div>
+        <div class="stadium-progress-percent">${gebaeudeProzent}%</div>
       </div>
     </div>
 
@@ -1187,8 +1211,8 @@ async function renderDashboard(opts = {}) {
       <div class="subtitle" style="margin-bottom:12px;">Die aktuellen Baupläne zum Download bzw. Nachlesen.</div>
       <ul class="task-list">
         <li class="task-item">
-          <span class="titel">🏟️ Bauplan für Stadion<div class="task-meta">Litematica-Datei (.litematic)</div></span>
-          <a class="btn small secondary" href="/plaene/unnamed.litematic" download>⬇ Download</a>
+          <span class="titel">🏘️ Bauplan für Sankt Cobble<div class="task-meta">Litematica-Datei (.litematic)</div></span>
+          <a class="btn small secondary" href="/plaene/sankt-cobble.litematic" download>⬇ Download</a>
         </li>
         <li class="task-item">
           <span class="titel">📋 Plan für die ersten drei Tage<div class="task-meta">Jetzt direkt hier im Tab statt als PDF</div></span>
@@ -1251,7 +1275,7 @@ async function renderDashboard(opts = {}) {
     catch (e) { alert(e.message); }
   });
 
-  // Dasselbe für Stadion-Layer direkt aus der Übersicht
+  // Dasselbe für Dorf-Gebäude direkt aus der Übersicht
   document.querySelectorAll("[data-lstart]").forEach((b) => b.onclick = async () => {
     try { await api(`/stadion/layers/${b.dataset.lstart}/start`, { method: "POST" }); renderDashboard(); }
     catch (e) { alert(e.message); }
@@ -1273,7 +1297,7 @@ async function renderDashboard(opts = {}) {
   wireBlocksControls();
 
   // Zeitstrahl-Balken im "Heutiger Zeitstrahl"-Mini-Panel verlinken ebenfalls
-  // in den passenden Tab (Aufgabe/Layer/Kalender/Event).
+  // in den passenden Tab (Aufgabe/Gebäude/Kalender/Event).
   wireZeitstrahlBlockLinks();
 
   if (me.online) {
@@ -1284,7 +1308,7 @@ async function renderDashboard(opts = {}) {
     }, 1000);
   }
 
-  // Live-Timer neben laufenden Aufgaben/Layern (⏱ läuft seit Start)
+  // Live-Timer neben laufenden Aufgaben/Gebäuden (⏱ läuft seit Start)
   startWorkTimerTicker();
 
   // 3D-Modell aufbauen bzw. (wenn schon vorhanden) nur wieder einhängen.
@@ -1317,7 +1341,7 @@ function taskActionsHtml(t, { includeDelete = false } = {}) {
   return actions;
 }
 
-// Dasselbe für Stadion-Layer.
+// Dasselbe für Dorf-Gebäude.
 function layerActionsHtml(l, { includeDelete = false } = {}) {
   let actions = "";
   if (l.status === "OFFEN") actions = `<button class="btn small" data-lstart="${l.id}">Start</button>`;
@@ -1349,9 +1373,9 @@ function taskTimerHtml(t) {
   }
   return "";
 }
-// Live-Timer-Chip für einen Stadion-Layer — funktioniert jetzt genau wie bei
-// Aufgaben mit Countdown ab der erwarteten Zeit (⏳ bevor gestartet, ⏱
-// Countdown während LAEUFT, ⏸ eingefroren während PAUSIERT).
+// Live-Timer-Chip für ein Dorf-Gebäude — funktioniert genau wie bei Aufgaben
+// mit Countdown ab der erwarteten Zeit (⏳ bevor gestartet, ⏱ Countdown während
+// LAEUFT, ⏸ eingefroren während PAUSIERT).
 function layerTimerHtml(l) {
   const erwartet = l.erwartete_sekunden || 0;
   if (l.status === "LAEUFT" && l.start_zeit) {
@@ -1383,12 +1407,12 @@ function dashboardTaskHtml(t) {
   </li>`;
 }
 
-// Layer-Karte für die Dashboard-Übersicht, analog zu dashboardTaskHtml.
+// Gebäude-Karte für die Dashboard-Übersicht, analog zu dashboardTaskHtml.
 function dashboardLayerHtml(l) {
   const cls = l.status === "FERTIG" ? "done" : "";
   const names = (l.assignees || []).map((a) => a.vorname + " " + a.nachname).join(" / ") || l.zustaendig_name || "";
   return `<li class="task-item ${cls}">
-    <span class="titel">L${l.layer_nr} · ${escapeHtml(l.name)}${l.punkte ? `<span class="punkte-tag">🪙 ${l.punkte}</span>` : ""}${names ? `<div class="task-meta">👷 ${escapeHtml(names)}</div>` : ""}${terminBadgeHtml(l)}</span>
+    <span class="titel">${gebaeudeIcon(l.name)} ${escapeHtml(l.name)}${l.punkte ? `<span class="punkte-tag">🪙 ${l.punkte}</span>` : ""}${names ? `<div class="task-meta">👷 ${escapeHtml(names)}</div>` : ""}${terminBadgeHtml(l)}</span>
     <span class="status-pill ${l.status}">${STATUS_LABEL[l.status] || l.status}</span>
     ${layerTimerHtml(l)}
     ${blocksJumpButtonHtml(l)}
@@ -1407,12 +1431,12 @@ async function renderAufgaben() {
   ]);
 
   $app.innerHTML = `
-    <h1>Aufgaben · Baustelle</h1>
+    <h1>Aufgaben · Dorfbau</h1>
     <div class="subtitle">Eintragen → Starten → Häkchen setzen, wenn fertig. Pause ist jederzeit möglich. Offene Aufgaben können sich auch andere freiwillig schnappen.</div>
 
     <div class="panel">
       <form id="taskForm" class="task-form">
-        <input type="text" name="titel" placeholder="z. B. Tribüne Nordkurve verkleiden" required />
+        <input type="text" name="titel" placeholder="z. B. Marktplatz pflastern" required />
         <select name="prioritaet" class="select-dark">
           <option value="NIEDRIG">Niedrig</option>
           <option value="NORMAL" selected>Normal</option>
@@ -1540,23 +1564,25 @@ function fullTaskHtml(t, spielerUsers = [], canAssign = false) {
   </li>`;
 }
 
-// ---------- Stadion-Bau ----------
+// ---------- Dorf-Bau (Gebäude) ----------
+// Frontend-seitig bewusst weiterhin über die Routen "/stadion/layers/*" (Backend-
+// Altlast, siehe Backend-Kommentar) abgewickelt — nach außen ist alles "Gebäude"/"Dorf".
 
-function stadiumVisualHtml(layers) {
-  if (!layers.length) return `<div class="empty">Noch keine Layer angelegt.</div>`;
-  const sorted = [...layers].sort((a, b) => b.layer_nr - a.layer_nr); // oben = höchste Nummer
+function dorfVisualHtml(layers) {
+  if (!layers.length) return `<div class="empty">Noch keine Gebäude angelegt.</div>`;
+  const sorted = [...layers].sort((a, b) => b.layer_nr - a.layer_nr); // neueste zuerst
   return `<div class="stadium-stack">
     ${sorted.map((l) => `
       <div class="stadium-layer ${l.status === 'FERTIG' ? 'fertig' : ''} ${l.status === 'LAEUFT' ? 'laeuft' : ''}" title="${escapeHtml(l.name)} — ${STATUS_LABEL[l.status]}">
-        <span class="layer-nr">L${l.layer_nr}</span>
+        <span class="layer-nr">${gebaeudeIcon(l.name)}</span>
         <span class="layer-name">${escapeHtml(l.name)}</span>
         <span class="layer-status">${l.status === 'FERTIG' ? '✅' : l.status === 'LAEUFT' ? '⏳' : l.status === 'PAUSIERT' ? '⏸' : '⬜'}</span>
       </div>`).join("")}
   </div>`;
 }
 
-async function renderStadion() {
-  $app.innerHTML = `<div class="empty">Lade Baustelle …</div>`;
+async function renderDorfbau() {
+  $app.innerHTML = `<div class="empty">Lade Dorf …</div>`;
   const canAssign = state.me.is_admin || state.me.kann_aufgaben_zuweisen;
   const [{ layers }, spieler, blockLayers] = await Promise.all([
     api("/stadion/layers"),
@@ -1564,17 +1590,17 @@ async function renderStadion() {
     loadBlockLayers(),
   ]);
   const fertig = layers.filter((l) => l.status === "FERTIG").length;
-  const layerProzent = layers.length ? Math.round((fertig / layers.length) * 100) : 0;
+  const gebaeudeProzent = layers.length ? Math.round((fertig / layers.length) * 100) : 0;
 
   $app.innerHTML = `
-    <h1>🏟️ Stadion-Bau</h1>
-    <div class="subtitle">Das Stadion entsteht Layer für Layer — jede fertige Blocklage färbt sich ein.</div>
+    <h1>🏘️ Dorf-Bau</h1>
+    <div class="subtitle">Sankt Cobble entsteht Gebäude für Gebäude — Schmiede, Kirche, Marktplatz, Stadtmauer, Gasthaus und mehr.</div>
 
     ${canAssign ? `
     <div class="panel">
-      <h2>Neue Layer anlegen</h2>
+      <h2>Neues Gebäude anlegen</h2>
       <form id="layerForm" class="task-form">
-        <input type="text" name="name" placeholder="z. B. Fundament, Rang 1, Dachkonstruktion …" required />
+        <input type="text" name="name" placeholder="z. B. Schmiede, Kirche, Marktplatz, Stadtmauer, Gasthaus …" required />
         ${zeitEingabeHtml()}
         ${terminEingabeHtml()}
         ${blockLayerSelectHtml(blockLayers, 0)}
@@ -1595,23 +1621,23 @@ async function renderStadion() {
           </div>
         </div>
         ${state.me.is_admin ? `<input type="number" name="punkte" min="0" placeholder="Punkte" class="num-input" style="width:90px;height:40px;" />` : ""}
-        <button class="btn small" type="submit">Layer anlegen</button>
+        <button class="btn small" type="submit">Gebäude anlegen</button>
       </form>
     </div>` : ""}
 
     <div class="panel">
       <h2>Baufortschritt</h2>
       <div class="stadium-progress-wrap">
-        <div class="stadium-progress-count">${fertig} von ${layers.length} Layern fertig</div>
-        <div class="stadium-progress"><div class="stadium-progress-fill" style="width:${layerProzent}%"></div></div>
-        <div class="stadium-progress-percent">${layerProzent}%</div>
+        <div class="stadium-progress-count">${fertig} von ${layers.length} Gebäuden fertig</div>
+        <div class="stadium-progress"><div class="stadium-progress-fill" style="width:${gebaeudeProzent}%"></div></div>
+        <div class="stadium-progress-percent">${gebaeudeProzent}%</div>
       </div>
-      ${stadiumVisualHtml(layers)}
+      ${dorfVisualHtml(layers)}
     </div>
 
     <div class="panel">
-      <h2>Alle Layer im Detail</h2>
-      ${layers.length ? `<ul class="task-list">${layers.slice().reverse().map((l) => layerItemHtml(l, canAssign, spieler.users, blockLayers)).join("")}</ul>` : `<div class="empty">Noch keine Layer angelegt. ${canAssign ? "Leg oben die erste an!" : "Frag einen Vorarbeiter."}</div>`}
+      <h2>Alle Gebäude im Detail</h2>
+      ${layers.length ? `<ul class="task-list">${layers.slice().reverse().map((l) => layerItemHtml(l, canAssign, spieler.users, blockLayers)).join("")}</ul>` : `<div class="empty">Noch keine Gebäude angelegt. ${canAssign ? "Leg oben das erste an!" : "Frag einen Vorarbeiter."}</div>`}
     </div>
   `;
 
@@ -1636,7 +1662,7 @@ async function renderStadion() {
             punkte: f.get("punkte") ? Number(f.get("punkte")) : 0,
           }),
         });
-        renderStadion();
+        renderDorfbau();
       } catch (err) { alert(err.message); }
     };
   }
@@ -1646,24 +1672,24 @@ async function renderStadion() {
   });
   setupAssignmentPicker(document.getElementById("layerForm"));
 
-  document.querySelectorAll("[data-lstart]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lstart}/start`, { method: "POST" }); renderStadion(); } catch (e) { alert(e.message); } });
-  document.querySelectorAll("[data-lpause]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lpause}/pause`, { method: "POST" }); renderStadion(); } catch (e) { alert(e.message); } });
-  document.querySelectorAll("[data-lresume]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lresume}/resume`, { method: "POST" }); renderStadion(); } catch (e) { alert(e.message); } });
-  document.querySelectorAll("[data-lcomplete]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lcomplete}/complete`, { method: "POST" }); renderStadion(); } catch (e) { alert(e.message); } });
+  document.querySelectorAll("[data-lstart]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lstart}/start`, { method: "POST" }); renderDorfbau(); } catch (e) { alert(e.message); } });
+  document.querySelectorAll("[data-lpause]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lpause}/pause`, { method: "POST" }); renderDorfbau(); } catch (e) { alert(e.message); } });
+  document.querySelectorAll("[data-lresume]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lresume}/resume`, { method: "POST" }); renderDorfbau(); } catch (e) { alert(e.message); } });
+  document.querySelectorAll("[data-lcomplete]").forEach((b) => b.onclick = async () => { try { await api(`/stadion/layers/${b.dataset.lcomplete}/complete`, { method: "POST" }); renderDorfbau(); } catch (e) { alert(e.message); } });
   startWorkTimerTicker();
 
   document.querySelectorAll("[data-ldelete]").forEach((b) => b.onclick = async () => {
-    if (!confirm("Layer wirklich löschen?")) return;
-    try { await api(`/stadion/layers/${b.dataset.ldelete}`, { method: "DELETE" }); renderStadion(); } catch (e) { alert(e.message); }
+    if (!confirm("Gebäude wirklich löschen?")) return;
+    try { await api(`/stadion/layers/${b.dataset.ldelete}`, { method: "DELETE" }); renderDorfbau(); } catch (e) { alert(e.message); }
   });
 
   // Neu-Zuweisen-Steuerelemente (Picker öffnen/schließen + Speichern)
-  wireReassignControls(renderStadion);
+  wireReassignControls(renderDorfbau);
   setupAssignmentPicker(document);
-  // "🧱 Blöcke"-Buttons + Blockliste-Schnellauswahl je Layer
-  wireBlocksControls(renderStadion);
-  // Termin-Schnellbearbeitung (Datum/Uhrzeit direkt an der Layer ändern)
-  wireTerminControls(renderStadion);
+  // "🧱 Blöcke"-Buttons + Blockliste-Schnellauswahl je Gebäude
+  wireBlocksControls(renderDorfbau);
+  // Termin-Schnellbearbeitung (Datum/Uhrzeit direkt am Gebäude ändern)
+  wireTerminControls(renderDorfbau);
 }
 
 function layerItemHtml(l, canAssign, spielerUsers = [], blockLayers = []) {
@@ -1682,7 +1708,7 @@ function layerItemHtml(l, canAssign, spielerUsers = [], blockLayers = []) {
   // Admin/Berechtigte können den geplanten Termin jederzeit direkt hier ändern.
   const terminEdit = canAssign ? terminQuickEditHtml("layer", l.id, l.geplant_datum, l.geplant_zeit) : "";
   return `<li class="task-item ${cls}">
-    <span class="titel">L${l.layer_nr} · ${escapeHtml(l.name)}${l.punkte ? `<span class="punkte-tag">🪙 ${l.punkte}</span>` : ""}${names ? `<div class="task-meta">👷 ${escapeHtml(names)}</div>` : ""}${splitHint}${terminBadgeHtml(l)}</span>
+    <span class="titel">${gebaeudeIcon(l.name)} ${escapeHtml(l.name)}${l.punkte ? `<span class="punkte-tag">🪙 ${l.punkte}</span>` : ""}${names ? `<div class="task-meta">👷 ${escapeHtml(names)}</div>` : ""}${splitHint}${terminBadgeHtml(l)}</span>
     <span class="status-pill ${l.status}">${STATUS_LABEL[l.status] || l.status}</span>
     ${layerTimerHtml(l)}
     ${blocksBtn}
@@ -1693,7 +1719,7 @@ function layerItemHtml(l, canAssign, spielerUsers = [], blockLayers = []) {
   </li>`;
 }
 
-// ---------- Blöcke (Litematica-Materiallisten je Bau-Layer) ----------
+// ---------- Blöcke (Litematica-Materiallisten je Dorf-Gebäude) ----------
 
 async function renderBloecke() {
   $app.innerHTML = `<div class="empty">Lade Blocklisten …</div>`;
@@ -1702,7 +1728,7 @@ async function renderBloecke() {
 
   $app.innerHTML = `
     <h1>🧱 Blöcke · Litematica-Bauplan</h1>
-    <div class="subtitle">Materialliste je Bau-Layer aus dem Litematica-Bauplan — ${layers.length} Layer mit Blöcken insgesamt. Im Stadion-Bau-Tab kann jede Stadion-Layer mit einem dieser Layer verknüpft werden.</div>
+    <div class="subtitle">Materialliste je Bau-Layer aus dem Litematica-Bauplan von Sankt Cobble — ${layers.length} Layer mit Blöcken insgesamt. Im Dorf-Bau-Tab kann jedes Gebäude mit einem dieser Layer verknüpft werden.</div>
 
     ${layers.length ? `
     <div class="panel">
@@ -1740,23 +1766,23 @@ function blockLayerCardHtml(l, isFocus) {
   </div>`;
 }
 
-// ---------- Zeitstrahl (24-Stunden-Tagesplan für geplante Aufgaben, Layer & Kalender) ----------
-// Zeigt für ein wählbares Datum alle Aufgaben, Stadion-Layer UND Kalender-
+// ---------- Zeitstrahl (24-Stunden-Tagesplan für geplante Aufgaben, Gebäude & Kalender) ----------
+// Zeigt für ein wählbares Datum alle Aufgaben, Dorf-Gebäude UND Kalender-
 // Einträge/Events, die einen geplanten Termin (Datum + Uhrzeit) haben, als
 // Balken auf einer 24-Stunden-Achse an. Die Balkenlänge kommt aus der
 // jeweiligen "Erwarteten Zeit"/Dauer (erwartete_sekunden) — ohne gesetzte
 // Dauer wird ein kleiner Platzhalter-Balken (30 Min.) gezeigt, damit der
 // Termin trotzdem sichtbar ist.
 //
-// Überzogene Termine (nur Aufgaben/Layer, die wirklich laufen können): Läuft
+// Überzogene Termine (nur Aufgaben/Gebäude, die wirklich laufen können): Läuft
 // ein Termin länger als die erwartete Zeit, wird der Balken rot und wächst
 // live mit der tatsächlich verbrauchten Zeit mit. Kalender-Einträge/Events
 // haben keinen Lauf-Status und werden daher einfach mit ihrer festen Dauer
-// angezeigt — in einer eigenen Farbe, damit sie sich von Aufgaben/Layern
+// angezeigt — in einer eigenen Farbe, damit sie sich von Aufgaben/Gebäuden
 // abheben.
 //
 // Jeder Balken ist anklickbar und springt direkt in den zugehörigen Tab
-// (Aufgabe → Aufgaben-Tab, Stadion-Layer → Stadion-Tab, Kalender-Eintrag/
+// (Aufgabe → Aufgaben-Tab, Dorf-Gebäude → Dorfbau-Tab, Kalender-Eintrag/
 // Event → Kalender-Tab) — siehe wireZeitstrahlBlockLinks() weiter unten.
 
 // Springt beim Klick auf einen Zeitstrahl-Balken direkt in den passenden Tab.
@@ -1768,7 +1794,7 @@ function wireZeitstrahlBlockLinks() {
   });
 }
 
-// Baut aus Aufgaben, Stadion-Layern und Kalender-Einträgen die Liste der
+// Baut aus Aufgaben, Dorf-Gebäuden und Kalender-Einträgen die Liste der
 // Zeitstrahl-Einträge für ein bestimmtes Datum. Wird sowohl vom vollen
 // Zeitstrahl-Tab als auch vom kompakten "Heutiger Zeitstrahl"-Panel auf dem
 // Dashboard genutzt, damit beide exakt dieselbe Logik verwenden.
@@ -1787,7 +1813,7 @@ function buildZeitstrahlItems(tasks, layers, eintraege, datum) {
   layers.forEach((l) => {
     if (l.geplant_datum === datum && l.geplant_zeit) {
       items.push({
-        kind: "layer", id: l.id, titel: `L${l.layer_nr} · ${l.name}`, zeit: l.geplant_zeit, status: l.status,
+        kind: "layer", id: l.id, titel: `${gebaeudeIcon(l.name)} ${l.name}`, zeit: l.geplant_zeit, status: l.status,
         erwartetSek: l.erwartete_sekunden || 0,
         verbrauchtSek: l.verbrauchte_sekunden || 0,
         startZeitIso: l.start_zeit || null,
@@ -1828,7 +1854,7 @@ async function renderZeitstrahl(opts = {}) {
 
   $app.innerHTML = `
     <h1>🕒 Zeitstrahl</h1>
-    <div class="subtitle">Geplante Aufgaben, Layer & Kalender-Einträge/Events im 24-Stunden-Überblick. Termin & Dauer werden beim Anlegen festgelegt (oder direkt dort nachträglich geändert). Läuft etwas über die geplante Zeit hinaus, wächst der Balken rot weiter. Klick auf einen Balken springt direkt zur passenden Stelle.</div>
+    <div class="subtitle">Geplante Aufgaben, Gebäude & Kalender-Einträge/Events im 24-Stunden-Überblick. Termin & Dauer werden beim Anlegen festgelegt (oder direkt dort nachträglich geändert). Läuft etwas über die geplante Zeit hinaus, wächst der Balken rot weiter. Klick auf einen Balken springt direkt zur passenden Stelle.</div>
 
     <div class="panel">
       <div class="zeitstrahl-nav">
@@ -1841,7 +1867,7 @@ async function renderZeitstrahl(opts = {}) {
       ${zeitstrahlTimelineHtml(items, istHeute)}
       <div class="zeitstrahl-legende">
         <span><i style="background:#48b96b"></i> Aufgabe</span>
-        <span><i style="background:#5f8fc4"></i> Stadion-Layer</span>
+        <span><i style="background:#5f8fc4"></i> Dorf-Gebäude</span>
         <span><i style="background:#d9a441"></i> Kalender-Eintrag</span>
         <span><i style="background:#b485e0"></i> Event</span>
         <span><i style="background:#48b96b;outline:2px solid var(--yellow,#f2c744)"></i> läuft gerade</span>
@@ -2048,7 +2074,7 @@ async function renderKalender() {
 
   $app.innerHTML = `
     <h1>📅 Kalender</h1>
-    <div class="subtitle">Termine & Events der Bau-Crew. Bei Events kannst du abstimmen, ob du Zeit hast. Trag optional eine Dauer ein, dann erscheint der Termin auch im Zeitstrahl.</div>
+    <div class="subtitle">Termine & Events der Dorfgemeinschaft. Bei Events kannst du abstimmen, ob du Zeit hast. Trag optional eine Dauer ein, dann erscheint der Termin auch im Zeitstrahl.</div>
 
     ${state.me.kann_kalender_erstellen || state.me.is_admin ? `
     <div class="panel">
@@ -2181,7 +2207,7 @@ async function renderPlan3Tage() {
 
   $app.innerHTML = `
     <h1>📋 Plan für die ersten drei Tage</h1>
-    <div class="subtitle">Der Ablaufplan für den Baustart — direkt hier zum Nachlesen.${data.aktualisiert_am ? ` Zuletzt geändert von ${escapeHtml(data.aktualisiert_von || "?")} am ${fmtDate(data.aktualisiert_am)}.` : ""}</div>
+    <div class="subtitle">Der Ablaufplan für den Baustart von Sankt Cobble — direkt hier zum Nachlesen.${data.aktualisiert_am ? ` Zuletzt geändert von ${escapeHtml(data.aktualisiert_von || "?")} am ${fmtDate(data.aktualisiert_am)}.` : ""}</div>
 
     ${isAdmin ? `
     <div class="panel">
@@ -2247,7 +2273,7 @@ async function renderDateien() {
 
   $app.innerHTML = `
     <h1>📎 Dokumente & Dateien</h1>
-    <div class="subtitle">${state.me.is_admin ? "Lade Baupläne, Regeln oder sonstige Dokumente hoch — die ganze Crew kann sie hier herunterladen." : "Hier findest du alle Dokumente, die der Admin hochgeladen hat."}</div>
+    <div class="subtitle">${state.me.is_admin ? "Lade Baupläne, Regeln oder sonstige Dokumente hoch — die ganze Dorfgemeinschaft kann sie hier herunterladen." : "Hier findest du alle Dokumente, die der Admin hochgeladen hat."}</div>
 
     ${state.me.is_admin ? `
     <div class="panel">
@@ -2340,30 +2366,30 @@ function dateiItemHtml(d) {
 
 function renderKodex() {
   $app.innerHTML = `
-    <h1>📜 Der Kodex der Beton-Buben</h1>
-    <div class="subtitle">Verabschiedet vom Vorstand, ratifiziert von der Belegschaft, ignoriert von allen — wie es sich gehört.</div>
+    <h1>📜 Der Kodex von Sankt Cobble</h1>
+    <div class="subtitle">Verabschiedet vom Dorfrat, ratifiziert von der Dorfgemeinschaft, ignoriert von allen — wie es sich für ein anständiges Dorf gehört.</div>
 
     <div class="panel kodex-panel">
       <h2>Präambel</h2>
-      <p>Wir, die Beton-Buben GmbH & Co. Baugrube, verpflichten uns hiermit feierlich, dieses Stadion zu errichten —
-      Block für Block, Kaffeepause für Kaffeepause. Dieser Kodex regelt, was Excel-Tabellen nicht regeln konnten:
-      unsere Ehre.</p>
+      <p>Wir, die freien Bürger und Leibeigenen von Sankt Cobble, verpflichten uns hiermit feierlich, dieses Dorf zu errichten —
+      Balken für Balken, Brotzeit für Brotzeit. Dieser Kodex regelt, was Excel-Tabellen nicht regeln konnten:
+      unsere Dorfehre.</p>
     </div>
 
     <div class="panel kodex-panel">
-      <h2>Die 12 Gebote der Baustelle</h2>
+      <h2>Die 12 Gebote des Dorfes</h2>
       <ol class="kodex-list">
-        <li><strong>Du sollst die Stoppuhr ehren.</strong> Wer „ON" schaltet und dann Kaffee holt, betrügt nicht die Firma — er betrügt das Stadion.</li>
-        <li><strong>Du sollst keine falschen Layer legen.</strong> Blöcke, die schief sind, werden im Kodex-Gericht öffentlich besprochen (bei Bedarf mit Diagramm).</li>
-        <li><strong>Du sollst deine Aufgaben nicht auf ewig „LÄUFT" stehen lassen.</strong> Niemand glaubt dir, dass du seit drei Tagen an einer Treppe baust.</li>
-        <li><strong>Du sollst Punkte nicht erschleichen.</strong> Selbst-Zuweisung von Bonuspunkten führt zur sofortigen Rückstufung zum Sklaven.</li>
-        <li><strong>Du sollst den Admin nicht anschreien</strong>, wenn dein Shop-Kauf noch „offen" ist. Die Lieferkette ist ehrenamtlich.</li>
-        <li><strong>Du sollst zu Events abstimmen</strong>, auch wenn die Antwort „keine Zeit, ich zocke was anderes" lautet. Ehrlichkeit vor Höflichkeit.</li>
-        <li><strong>Du sollst dein Gruppen-Trupp nicht heimlich verlassen</strong>, ohne wenigstens ein Meme als Abschiedsgeschenk zu hinterlassen.</li>
-        <li><strong>Du sollst keine Blöcke stehlen</strong>, die für höhere Layer vorgesehen sind — auch nicht „nur ausleihen".</li>
+        <li><strong>Du sollst die Stoppuhr ehren.</strong> Wer „ON" schaltet und dann zum Marktplatz schlendern geht, betrügt nicht die Dorfkasse — er betrügt das ganze Dorf.</li>
+        <li><strong>Du sollst keine schiefen Fachwerkbalken setzen.</strong> Häuser, die schief sind, werden im Kodex-Gericht öffentlich besprochen (bei Bedarf mit Bauplan-Diagramm).</li>
+        <li><strong>Du sollst deine Aufgaben nicht auf ewig „LÄUFT" stehen lassen.</strong> Niemand glaubt dir, dass du seit drei Tagen an einem Brunnen baust.</li>
+        <li><strong>Du sollst Punkte nicht erschleichen.</strong> Selbst-Zuweisung von Bonuspunkten führt zur sofortigen Rückstufung zum Leibeigenen.</li>
+        <li><strong>Du sollst den Admin nicht anschreien</strong>, wenn dein Shop-Kauf noch „offen" ist. Die Lieferkette ist ehrenamtlich, nicht der Kaufmannsbund.</li>
+        <li><strong>Du sollst zu Events abstimmen</strong>, auch wenn die Antwort „keine Zeit, ich melke gerade die Kühe" lautet. Ehrlichkeit vor Höflichkeit.</li>
+        <li><strong>Du sollst dein Dorf nicht heimlich verlassen</strong>, ohne wenigstens ein Meme als Abschiedsgeschenk am Marktplatz zu hinterlassen.</li>
+        <li><strong>Du sollst keine Blöcke stehlen</strong>, die für die Kirche oder die Stadtmauer vorgesehen sind — auch nicht „nur ausleihen".</li>
         <li><strong>Du sollst dein Avatar-Emoji mit Bedacht wählen.</strong> Ein 🐷 als Vorarbeiter wirft Fragen auf, ist aber nicht verboten.</li>
-        <li><strong>Du sollst die Rangliste nicht anzweifeln</strong>, nur weil du auf Platz 7 stehst. Die Datenbank lügt nicht (meistens).</li>
-        <li><strong>Du sollst dem Stadion Ehre erweisen</strong>, wenn eine Layer fertig gefärbt wird. Ein kurzes „nice" reicht völlig.</li>
+        <li><strong>Du sollst die Rangliste nicht anzweifeln</strong>, nur weil du auf Platz 7 stehst. Die Dorfchronik lügt nicht (meistens).</li>
+        <li><strong>Du sollst dem Dorf Ehre erweisen</strong>, wenn ein Gebäude fertiggestellt wird. Ein kurzes „nice, Sankt Cobble wächst!" reicht völlig.</li>
         <li><strong>Du sollst diesen Kodex weitererzählen</strong> — mündlich, feierlich, am besten mit Echo-Effekt im Voice-Chat.</li>
       </ol>
     </div>
@@ -2371,8 +2397,8 @@ function renderKodex() {
     <div class="panel kodex-panel">
       <h2>Strafenkatalog (unverbindlich, aber gefürchtet)</h2>
       <ul class="kodex-list">
-        <li>Aufgabe erstellt und nie gestartet → 1× Kaffee holen für alle Online-Mitglieder</li>
-        <li>Layer schief gebaut → öffentliches Foto in der Rangliste-Ehrentafel (fiktiv, aber schmerzhaft)</li>
+        <li>Aufgabe erstellt und nie gestartet → 1× Brot backen für alle Online-Mitglieder</li>
+        <li>Gebäude schief gebaut → öffentliches Foto in der Rangliste-Ehrentafel (fiktiv, aber schmerzhaft)</li>
         <li>Shop-Punkte verprasst und dann „Kredit" gefordert → Rang-Degradierung um eine Stufe (symbolisch)</li>
         <li>Diesen Kodex ungelesen weggeklickt → nichts, wir merken es eh nicht</li>
       </ul>
@@ -2380,9 +2406,9 @@ function renderKodex() {
 
     <div class="panel kodex-panel">
       <h2>Schlussformel</h2>
-      <p>Erhoben von Kelle und Pickel, besiegelt mit virtuellem Beton — dieser Kodex tritt mit sofortiger Wirkung in Kraft
-      und bleibt gültig, bis das Stadion eröffnet, das WLAN ausfällt oder jemand eine bessere Idee hat.
-      Möge eure Online-Zeit lang und eure Aufgabenliste kurz sein. 🧱🏆</p>
+      <p>Erhoben von Kelle und Axt, besiegelt mit virtuellem Lehm und Cobblestone — dieser Kodex tritt mit sofortiger Wirkung in Kraft
+      und bleibt gültig, bis das Dorf eröffnet, das WLAN ausfällt oder jemand eine bessere Idee hat.
+      Möge eure Online-Zeit lang und eure Aufgabenliste kurz sein. 🏘️🏆</p>
     </div>
   `;
 }
@@ -2420,7 +2446,7 @@ async function renderLeaderboard() {
 
   $app.innerHTML = `
     <h1>Zeit-Rangliste</h1>
-    <div class="subtitle">Wer hat am meisten am Stadion gebaut?</div>
+    <div class="subtitle">Wer hat am meisten an Sankt Cobble gebaut?</div>
     <div class="panel table-wrap">
       ${leaderboard.length ? leaderboardTableHtml(leaderboard, true) : `<div class="empty">Noch keine Bauzeit erfasst.</div>`}
     </div>
@@ -2540,18 +2566,18 @@ async function renderAdmin() {
 
     <div class="panel">
       <h2>Ränge & Berechtigungen</h2>
-      <div class="subtitle" style="margin-bottom:12px;">„Sklave" ist immer der niedrigste Rang (Standard für neue Konten) und lässt sich nicht löschen.</div>
+      <div class="subtitle" style="margin-bottom:12px;">„Leibeigener" ist immer der niedrigste Rang (Standard für neue Konten) und lässt sich nicht löschen.</div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Rang</th><th>Stufe</th><th>Aufgaben zuweisen</th><th>Statistik/Log sehen</th><th>Kalender erstellen</th><th>Farbe</th><th></th></tr></thead>
           <tbody>${ranks.map((r) => `<tr data-rankrow="${r.id}">
             <td><span class="rank-chip" style="border-color:${r.farbe};color:${r.farbe}">${escapeHtml(r.name)}</span></td>
-            <td>${r.name === "Sklave" ? "0" : `<input type="number" min="1" class="num-input" data-rf-level="${r.id}" value="${r.level}" />`}</td>
+            <td>${r.name === "Leibeigener" ? "0" : `<input type="number" min="1" class="num-input" data-rf-level="${r.id}" value="${r.level}" />`}</td>
             <td><input type="checkbox" data-rf-assign="${r.id}" ${r.kann_aufgaben_zuweisen ? "checked" : ""} /></td>
             <td><input type="checkbox" data-rf-stats="${r.id}" ${r.kann_statistiken_sehen ? "checked" : ""} /></td>
             <td><input type="checkbox" data-rf-kalender="${r.id}" ${r.kann_kalender_erstellen ? "checked" : ""} /></td>
             <td><input type="color" data-rf-farbe="${r.id}" value="${r.farbe}" /></td>
-            <td>${r.name === "Sklave" ? "" : `<button class="btn small secondary" data-rankdel="${r.id}">🗑</button>`}</td>
+            <td>${r.name === "Leibeigener" ? "" : `<button class="btn small secondary" data-rankdel="${r.id}">🗑</button>`}</td>
           </tr>`).join("")}</tbody>
         </table>
       </div>
@@ -2644,7 +2670,7 @@ function formatWorkTimer(item) {
 }
 
 // Aktualisiert alle laufenden Timer-Chips. Chips mit einem "erwartet"-Wert
-// (Aufgaben/Layer mit erwarteter Zeit) zählen als Countdown runter — der bereits
+// (Aufgaben/Gebäude mit erwarteter Zeit) zählen als Countdown runter — der bereits
 // vor dem aktuellen Start verbrauchte Anteil wird per data-timer-verbraucht
 // mit eingerechnet, damit Pause/Weiter nahtlos ineinander übergehen.
 function refreshWorkTimers() {
