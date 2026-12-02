@@ -1,4 +1,4 @@
-# ST. COBBLE DORFBAU
+# ST. COBBLE DORFBAU 
 
 Web-App zur Zeiterfassung & Aufgabenplanung für die Bau-Crew — ersetzt die
 alte Excel/VBA-Datei. Läuft komplett auf **Cloudflare Pages** (Frontend +
