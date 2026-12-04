@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>St. Cobble Dorfbau</title>
+<meta name="description" content="Zeiterfassung & Aufgabenplaner für die Minecraft-Dorfbau von St. Cobble" />
+<meta name="theme-color" content="#0c1222" />
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png" />
+<link rel="apple-touch-icon" href="favicon-512.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<div class="shell noauth" id="shell">
+  <div class="nav-backdrop" id="navBackdrop"></div>
+
+  <aside class="sidebar" id="topbar" hidden>
+    <div class="brand">
+      <img src="logo-icon.png" alt="St. Cobble Dorfbau Logo" class="brand-logo" />
+      <div class="brand-text">
+        <strong>ST. COBBLE</strong>
+        <small>DORFBAU</small>
+      </div>
+    </div>
+    <nav class="tabs" id="tabs"><!-- wird von app.js aufgebaut --></nav>
+    <div class="who">
+      <span id="whoAvatar" class="who-avatar"></span>
+      <div class="who-text">
+        <span id="whoName" class="who-name">–</span>
+        <span id="whoRank" class="who-rank"></span>
+      </div>
+      <button id="logoutBtn" class="icon-btn" title="Abmelden" aria-label="Abmelden"><i data-ic="logout" data-s="18"></i></button>
+    </div>
+  </aside>
+
+  <div class="content">
+    <header class="pagebar" id="pagebar" hidden>
+      <button id="menuBtn" class="icon-btn menu-btn" aria-label="Menü"><i data-ic="menu" data-s="22"></i></button>
+      <div class="pagebar-title" id="pageTitle"></div>
+      <div class="notif-wrap">
+        <button id="notifBell" class="icon-btn notif-bell" title="Benachrichtigungen" aria-label="Benachrichtigungen">
+          <i data-ic="bell" data-s="20"></i><span id="notifBadge" class="notif-badge" hidden>0</span>
+        </button>
+        <div id="notifPanel" class="notif-panel" hidden>
+          <div class="notif-panel-head">
+            <strong>Benachrichtigungen</strong>
+            <button id="notifReadAll" class="link-btn">Alle gelesen</button>
+          </div>
+          <div id="notifList" class="notif-list"><div class="empty">Lade …</div></div>
+        </div>
+      </div>
+    </header>
+
+    <main id="app"><!-- Views werden von app.js gerendert --></main>
+
+    <footer class="foot">St. Cobble Dorfbau · läuft auf Cloudflare Pages + D1</footer>
+  </div>
+</div>
+
+<script src="icons.js"></script>
+<script src="schematic-reader.js"></script>
+<script src="viewer3d.js"></script>
+<script>Icons.hydrate();</script>
+<script src="app.js"></script>
+</body>
+</html>
