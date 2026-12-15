@@ -166,6 +166,7 @@ function avatarHtml(avatar, size) {
 
 const ARTEN = {
   BAUEN:   { label: "Bauen",         icon: "hammer" },
+  FARMBAU: { label: "Farm bauen",    icon: "gear" },
   FARMEN:  { label: "Blöcke farmen", icon: "sprout" },
   ANDERES: { label: "Anderes",       icon: "shapes" },
 };
@@ -1404,6 +1405,7 @@ async function renderZeitstrahl(opts = {}) {
       ${zeitstrahlTimelineHtml(items, istHeute)}
       <div class="zeitstrahl-legende">
         <span><i class="lg-BAUEN"></i> Bauen</span>
+        <span><i class="lg-FARMBAU"></i> Farm bauen</span>
         <span><i class="lg-FARMEN"></i> Blöcke farmen</span>
         <span><i class="lg-ANDERES"></i> Anderes</span>
         <span><i class="lg-kalender"></i> Kalender-Eintrag</span>
