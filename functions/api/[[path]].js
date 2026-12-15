@@ -160,7 +160,7 @@ function badgeFor(std) {
 //   zeit  = geplante Uhrzeit im Format HH:MM ("" = keine Uhrzeit gesetzt)
 // Bei Kalender-Einträgen wird aus diesem Päckchen nur "erw" (Dauer) genutzt.
 // Ist gar nichts davon gesetzt, bleibt das Feld unverändert/sauber.
-const TASK_ARTEN = ["BAUEN", "FARMEN", "ANDERES"];
+const TASK_ARTEN = ["BAUEN", "FARMBAU", "FARMEN", "ANDERES"];
 const META_MARK = "\u2063ZM\u2063";
 
 function packMeta(baseText, meta) {
